@@ -15,6 +15,7 @@ describe('DetachedCardWindow', () => {
           goal: '完成产品公测发布',
           status: 'active',
           colorStatus: 'active',
+          sortOrder: 1000,
           currentNodeId: 'node_1',
           createdAt: '2026-05-15T00:00:00.000Z',
           updatedAt: '2026-05-15T00:00:00.000Z',

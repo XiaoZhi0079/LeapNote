@@ -26,6 +26,7 @@ export type Card = {
   status: CardStatus;
   colorStatus: ColorStatus;
   placement?: CardPlacement;
+  sortOrder: number;
   currentNodeId: string | null;
   createdAt: string;
   updatedAt: string;

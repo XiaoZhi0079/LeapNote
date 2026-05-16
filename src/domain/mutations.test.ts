@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import { createInitialState } from './defaults';
+import type { Card, CardPlacement, NoteHelperState } from './types';
 import {
   createCard,
   createEdge,
   createNode,
   deleteEdge,
   deleteNode,
+  dockCardAt,
   markCurrentNode,
   moveCardToTrash,
   permanentlyDeleteAllTrashedCards,
@@ -21,6 +23,30 @@ import {
 } from './mutations';
 
 const now = '2026-05-13T12:00:00.000Z';
+
+const cardFixture = (
+  id: string,
+  goal: string,
+  placement: CardPlacement = 'slot',
+  sortOrder = 1000
+): Card => ({
+  id,
+  title: goal,
+  goal,
+  status: 'active',
+  colorStatus: 'active',
+  placement,
+  sortOrder,
+  currentNodeId: null,
+  createdAt: '2026-05-16T00:00:00.000Z',
+  updatedAt: '2026-05-16T00:00:00.000Z',
+  sync: {
+    deviceId: null,
+    revision: 1,
+    updatedAt: '2026-05-16T00:00:00.000Z',
+    deletedAt: null
+  }
+});
 
 describe('domain mutations', () => {
   test('creates and searches cards by title or goal', () => {
@@ -77,6 +103,244 @@ describe('domain mutations', () => {
         revision: 2
       })
     });
+  });
+
+  test('detaches cards without changing sort order', () => {
+    const state = {
+      cards: [cardFixture('card_1', 'A', 'slot', 4000)],
+      nodes: [],
+      edges: []
+    };
+
+    const detached = detachCard(state, 'card_1', '2026-05-16T13:00:00.000Z');
+
+    expect(detached.cards[0]).toMatchObject({
+      id: 'card_1',
+      placement: 'detached',
+      sortOrder: 4000
+    });
+  });
+
+  test('creates cards with increasing sort order', () => {
+    const first = createCard(
+      { cards: [], nodes: [], edges: [] },
+      {
+        id: 'card_1',
+        title: 'A',
+        goal: 'A',
+        now: '2026-05-16T10:00:00.000Z'
+      }
+    );
+    const second = createCard(first, {
+      id: 'card_2',
+      title: 'B',
+      goal: 'B',
+      now: '2026-05-16T10:01:00.000Z'
+    });
+
+    expect(second.cards.map((card) => card.sortOrder)).toEqual([1000, 2000]);
+  });
+
+  test('docks a detached card at the requested slot index and persists order', () => {
+    const state = {
+      cards: [
+        cardFixture('card_1', 'A', 'slot', 1000),
+        cardFixture('card_2', 'B', 'slot', 2000),
+        cardFixture('card_3', 'C', 'detached', 3000)
+      ],
+      nodes: [],
+      edges: []
+    };
+
+    const docked = dockCardAt(state, 'card_3', 1, '2026-05-16T11:00:00.000Z');
+    const target = docked.cards.find((card) => card.id === 'card_3');
+    const following = docked.cards.find((card) => card.id === 'card_2');
+
+    expect(docked.cards.map((card) => card.id)).toEqual(['card_1', 'card_3', 'card_2']);
+    expect(target?.placement).toBe('slot');
+    expect(target?.sortOrder).toBeGreaterThan(1000);
+    expect(target?.sortOrder).toBeLessThan(2000);
+    expect(following).toMatchObject({
+      sortOrder: 2000,
+      updatedAt: '2026-05-16T00:00:00.000Z',
+      sync: expect.objectContaining({
+        revision: 1,
+        updatedAt: '2026-05-16T00:00:00.000Z'
+      })
+    });
+  });
+
+  test('does not touch unaffected slot cards when docking another card', () => {
+    const state = {
+      cards: [
+        cardFixture('card_1', 'A', 'slot', 1000),
+        cardFixture('card_2', 'B', 'detached', 2000)
+      ],
+      nodes: [],
+      edges: []
+    };
+
+    const docked = dockCardAt(state, 'card_2', 1, '2026-05-16T11:30:00.000Z');
+    const unaffected = docked.cards.find((card) => card.id === 'card_1');
+
+    expect(unaffected).toMatchObject({
+      sortOrder: 1000,
+      updatedAt: '2026-05-16T00:00:00.000Z',
+      sync: expect.objectContaining({
+        revision: 1,
+        updatedAt: '2026-05-16T00:00:00.000Z'
+      })
+    });
+  });
+
+  test('does not touch target slot card when docked at the same effective index', () => {
+    const state = {
+      cards: [
+        cardFixture('card_1', 'A', 'slot', 1000),
+        cardFixture('card_2', 'B', 'slot', 2000),
+        cardFixture('card_3', 'C', 'slot', 3000)
+      ],
+      nodes: [],
+      edges: []
+    };
+
+    const docked = dockCardAt(state, 'card_2', 1, '2026-05-16T11:45:00.000Z');
+    const target = docked.cards.find((card) => card.id === 'card_2');
+
+    expect(target).toMatchObject({
+      placement: 'slot',
+      sortOrder: 2000,
+      updatedAt: '2026-05-16T00:00:00.000Z',
+      sync: expect.objectContaining({
+        revision: 1,
+        updatedAt: '2026-05-16T00:00:00.000Z'
+      })
+    });
+  });
+
+  test('preserves sparse order on unaffected slot cards when appending a detached card', () => {
+    const state = {
+      cards: [
+        cardFixture('card_1', 'A', 'slot', 1000),
+        cardFixture('card_2', 'B', 'slot', 4000),
+        cardFixture('card_3', 'C', 'detached', 9000)
+      ],
+      nodes: [],
+      edges: []
+    };
+
+    const docked = dockCardAt(state, 'card_3', 2, '2026-05-16T11:47:00.000Z');
+    const unaffected = docked.cards.find((card) => card.id === 'card_2');
+    const target = docked.cards.find((card) => card.id === 'card_3');
+
+    expect(unaffected).toMatchObject({
+      sortOrder: 4000,
+      updatedAt: '2026-05-16T00:00:00.000Z',
+      sync: expect.objectContaining({
+        revision: 1,
+        updatedAt: '2026-05-16T00:00:00.000Z'
+      })
+    });
+    expect(target).toMatchObject({
+      placement: 'slot',
+      sortOrder: 9000
+    });
+  });
+
+  test('preserves sparse order on same-index slot dock', () => {
+    const state = {
+      cards: [
+        cardFixture('card_1', 'A', 'slot', 1000),
+        cardFixture('card_2', 'B', 'slot', 4000),
+        cardFixture('card_3', 'C', 'slot', 9000)
+      ],
+      nodes: [],
+      edges: []
+    };
+
+    const docked = dockCardAt(state, 'card_2', 1, '2026-05-16T11:48:00.000Z');
+    const target = docked.cards.find((card) => card.id === 'card_2');
+
+    expect(target).toMatchObject({
+      placement: 'slot',
+      sortOrder: 4000,
+      updatedAt: '2026-05-16T00:00:00.000Z',
+      sync: expect.objectContaining({
+        revision: 1,
+        updatedAt: '2026-05-16T00:00:00.000Z'
+      })
+    });
+  });
+
+  test('does not touch unaffected legacy implicit-slot cards when effective order is unchanged', () => {
+    const state = {
+      cards: [
+        { ...cardFixture('card_1', 'A', 'slot', 1000), placement: undefined },
+        cardFixture('card_2', 'B', 'detached', 2000)
+      ],
+      nodes: [],
+      edges: []
+    } as unknown as NoteHelperState;
+
+    const docked = dockCardAt(state, 'card_2', 1, '2026-05-16T11:50:00.000Z');
+    const legacy = docked.cards.find((card) => card.id === 'card_1');
+
+    expect(legacy).toMatchObject({
+      sortOrder: 1000,
+      updatedAt: '2026-05-16T00:00:00.000Z',
+      sync: expect.objectContaining({
+        revision: 1,
+        updatedAt: '2026-05-16T00:00:00.000Z'
+      })
+    });
+    expect(legacy?.placement).toBeUndefined();
+  });
+
+  test('docks old cards without sortOrder using current array order', () => {
+    const state = {
+      cards: [
+        { ...cardFixture('card_1', 'A', 'slot', 1000), sortOrder: undefined },
+        { ...cardFixture('card_2', 'B', 'detached', 2000), sortOrder: undefined },
+        { ...cardFixture('card_3', 'C', 'slot', 3000), sortOrder: undefined }
+      ],
+      nodes: [],
+      edges: []
+    } as unknown as NoteHelperState;
+
+    const docked = dockCardAt(state, 'card_2', 1, '2026-05-16T12:00:00.000Z');
+
+    expect(docked.cards.map((card) => [card.id, card.placement, card.sortOrder])).toEqual([
+      ['card_1', 'slot', 1000],
+      ['card_2', 'slot', 2000],
+      ['card_3', 'slot', 3000]
+    ]);
+  });
+
+  test('does not persist fallback sort order to unrelated detached or trashed cards', () => {
+    const state = {
+      cards: [
+        cardFixture('card_1', 'A', 'slot', 1000),
+        cardFixture('card_2', 'B', 'detached', 2000),
+        { ...cardFixture('card_3', 'C', 'detached', 3000), sortOrder: undefined },
+        {
+          ...cardFixture('card_4', 'D', 'slot', 4000),
+          sortOrder: undefined,
+          sync: {
+            deviceId: null,
+            revision: 1,
+            updatedAt: '2026-05-16T00:00:00.000Z',
+            deletedAt: '2026-05-16T01:00:00.000Z'
+          }
+        }
+      ],
+      nodes: [],
+      edges: []
+    } as unknown as NoteHelperState;
+
+    const docked = dockCardAt(state, 'card_2', 1, '2026-05-16T12:30:00.000Z');
+
+    expect(docked.cards.find((card) => card.id === 'card_3')?.sortOrder).toBeUndefined();
+    expect(docked.cards.find((card) => card.id === 'card_4')?.sortOrder).toBeUndefined();
   });
 
   test('creates nodes and edges, then marks current node on the card', () => {

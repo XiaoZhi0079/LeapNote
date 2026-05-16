@@ -14,6 +14,49 @@ const touchSync = (sync: SyncMeta, now: string, deletedAt = sync.deletedAt): Syn
   deletedAt
 });
 
+const sortOrderStep = 1000;
+
+const cardSortOrder = (card: Card, fallbackIndex: number): number =>
+  typeof card.sortOrder === 'number' ? card.sortOrder : (fallbackIndex + 1) * sortOrderStep;
+
+const cardPlacement = (card: Card): 'slot' | 'detached' => card.placement ?? 'slot';
+
+const orderedSlotCards = (cards: Card[]): Card[] =>
+  cards
+    .map((card, index) => ({ card, index }))
+    .filter(({ card }) => card.sync.deletedAt === null && cardPlacement(card) === 'slot')
+    .sort((left, right) => cardSortOrder(left.card, left.index) - cardSortOrder(right.card, right.index))
+    .map(({ card }) => card);
+
+const nextDockSortOrders = (slotCards: Card[]): Map<string, number> => {
+  const orders = new Map<string, number>();
+  let previousOrder = 0;
+
+  slotCards.forEach((card, index) => {
+    const currentOrder = typeof card.sortOrder === 'number' ? card.sortOrder : null;
+    const nextOrder = slotCards.slice(index + 1).find((nextCard) => typeof nextCard.sortOrder === 'number')?.sortOrder;
+    const canPreserve =
+      currentOrder !== null &&
+      currentOrder > previousOrder &&
+      (typeof nextOrder !== 'number' || currentOrder < nextOrder);
+    const sortOrder = canPreserve
+      ? currentOrder
+      : typeof nextOrder === 'number' && nextOrder > previousOrder
+        ? (previousOrder + nextOrder) / 2
+        : previousOrder + sortOrderStep;
+
+    orders.set(card.id, sortOrder);
+    previousOrder = sortOrder;
+  });
+
+  return orders;
+};
+
+const nextCardSortOrder = (cards: Card[]): number =>
+  cards.length === 0
+    ? sortOrderStep
+    : Math.max(...cards.map((card, index) => cardSortOrder(card, index))) + sortOrderStep;
+
 const retentionMs = 30 * 24 * 60 * 60 * 1000;
 
 export type CreateCardInput = {
@@ -33,6 +76,7 @@ export const createCard = (state: NoteHelperState, input: CreateCardInput): Note
     status: input.status ?? 'active',
     colorStatus: input.colorStatus ?? 'active',
     placement: 'slot',
+    sortOrder: nextCardSortOrder(state.cards),
     currentNodeId: null,
     createdAt: input.now,
     updatedAt: input.now,
@@ -75,6 +119,44 @@ export const detachCard = (state: NoteHelperState, cardId: string, now: string):
       : card
   )
 });
+
+export const dockCardAt = (
+  state: NoteHelperState,
+  cardId: string,
+  insertIndex: number,
+  now: string
+): NoteHelperState => {
+  const targetCard = state.cards.find((card) => card.id === cardId);
+  if (!targetCard || targetCard.sync.deletedAt !== null) return state;
+
+  const slotCards = orderedSlotCards(state.cards).filter((card) => card.id !== cardId);
+  const boundedIndex = Math.max(0, Math.min(insertIndex, slotCards.length));
+  const nextSlotCards = [...slotCards.slice(0, boundedIndex), targetCard, ...slotCards.slice(boundedIndex)];
+  const nextSlotOrder = nextDockSortOrders(nextSlotCards);
+  const nextCards = state.cards.map((card) => {
+    const sortOrder = nextSlotOrder.get(card.id);
+    if (sortOrder === undefined) return card;
+    const placement = 'slot' as const;
+    const hasPersistedChange = cardPlacement(card) !== placement || card.sortOrder !== sortOrder;
+    if (!hasPersistedChange) return card;
+
+    return {
+      ...card,
+      placement,
+      sortOrder,
+      updatedAt: now,
+      sync: touchSync(card.sync, now)
+    };
+  });
+
+  return {
+    ...state,
+    cards: [
+      ...orderedSlotCards(nextCards),
+      ...nextCards.filter((card) => card.sync.deletedAt !== null || cardPlacement(card) !== 'slot')
+    ]
+  };
+};
 
 export const searchCards = (state: NoteHelperState, query: string): Card[] => {
   const normalized = query.trim().toLowerCase();
