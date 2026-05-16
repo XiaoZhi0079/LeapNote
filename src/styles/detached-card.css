@@ -1,0 +1,39 @@
+.detached-card-stage {
+  position: fixed;
+  top: 0;
+  left: 0;
+  display: block;
+  width: 292px;
+  height: 54px;
+  min-width: 292px;
+  min-height: 54px;
+  max-width: 292px;
+  max-height: 54px;
+  overflow: hidden;
+  background: transparent;
+}
+
+.detached-card {
+  width: 292px;
+  height: 54px;
+  min-width: 292px;
+  min-height: 54px;
+  max-width: 292px;
+  max-height: 54px;
+  background: rgba(189, 211, 210, 0.9);
+  border-color: rgba(15, 159, 147, 0.22);
+}
+
+.detached-card:hover {
+  background: rgba(189, 211, 210, 0.94);
+}
+
+.detached-card .console-card-actions {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.detached-card .console-card-actions button.is-pinned {
+  color: #fff;
+  background: var(--color-accent);
+}

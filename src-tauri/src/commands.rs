@@ -1,0 +1,45 @@
+use crate::windows;
+
+#[tauri::command]
+pub async fn open_card_window(app: tauri::AppHandle, card_id: String) -> Result<(), String> {
+    windows::open_or_focus(&app, "detached-card", &card_id)
+}
+
+#[tauri::command]
+pub async fn open_board_window(app: tauri::AppHandle, card_id: String) -> Result<(), String> {
+    windows::open_or_focus(&app, "board", &card_id)
+}
+
+#[tauri::command]
+pub async fn set_always_on_top(
+    app: tauri::AppHandle,
+    label: String,
+    enabled: bool,
+) -> Result<(), String> {
+    windows::set_always_on_top(&app, &label, enabled)
+}
+
+#[tauri::command]
+pub async fn set_current_window_always_on_top(
+    window: tauri::WebviewWindow,
+    enabled: bool,
+) -> Result<(), String> {
+    window
+        .set_always_on_top(enabled)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn close_current_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.close().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn minimize_current_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.minimize().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn start_dragging_current_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    window.start_dragging().map_err(|error| error.to_string())
+}

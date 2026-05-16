@@ -1,0 +1,89 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, test } from 'vitest';
+
+const readProjectFile = (path: string) => readFileSync(join(process.cwd(), path), 'utf8');
+const readCssBlock = (css: string, selector: string) => {
+  const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = css.match(new RegExp(`${escapedSelector}\\s*\\{([\\s\\S]*?)\\}`));
+  expect(match).not.toBeNull();
+  return match?.[1] ?? '';
+};
+
+describe('rounded Tauri window surface', () => {
+  test('uses transparent undecorated windows with an edge-to-edge rounded web shell', () => {
+    const tauriConfig = JSON.parse(readProjectFile('src-tauri/tauri.conf.json')) as {
+      app: { windows: Array<Record<string, unknown>> };
+    };
+    const mainWindow = tauriConfig.app.windows[0];
+    const capabilities = JSON.parse(readProjectFile('src-tauri/capabilities/default.json')) as {
+      windows: string[];
+      permissions: string[];
+    };
+    const nativeWindows = readProjectFile('src-tauri/src/windows.rs');
+    const windowBridge = readProjectFile('src/app/windowBridge.ts');
+    const baseCss = readProjectFile('src/styles/base.css');
+    const tokensCss = readProjectFile('src/styles/tokens.css');
+    const consoleCss = readProjectFile('src/styles/console.css');
+    const detachedCardCss = readProjectFile('src/styles/detached-card.css');
+    const boardCss = readProjectFile('src/styles/board.css');
+
+    expect(mainWindow).toMatchObject({
+      label: 'main',
+      width: 320,
+      height: 460,
+      decorations: false,
+      transparent: true,
+      shadow: false
+    });
+    expect(nativeWindows).toContain('{ 800.0 }');
+    expect(nativeWindows).toContain('DETACHED_CARD_WIDTH: f64 = 292.0');
+    expect(nativeWindows).toContain('DETACHED_CARD_HEIGHT: f64 = 54.0');
+    expect(nativeWindows).toContain('{ 600.0 }');
+    expect(nativeWindows).toContain('set_size');
+    expect(nativeWindows).toContain('set_resizable(false)');
+    expect(nativeWindows).toContain('.decorations(false)');
+    expect(nativeWindows).toContain('.transparent(true)');
+    expect(nativeWindows).toContain('set_shadow(false)');
+    expect(capabilities.permissions).toContain('core:window:allow-start-dragging');
+    expect(windowBridge).toContain("@tauri-apps/api/window");
+    expect(windowBridge).toContain('getCurrentWindow().startDragging()');
+
+    expect(baseCss).toContain('background: transparent');
+    expect(baseCss).toContain('position: fixed');
+    expect(baseCss).toContain('inset: 0');
+    expect(tokensCss).toContain('--window-radius: 23px');
+    expect(baseCss).toContain('border-radius: var(--window-radius)');
+    expect(baseCss).toContain('height: 36px');
+    expect(consoleCss).toContain('height: calc(100% - 36px)');
+    expect(consoleCss).toContain('height: 34px');
+    expect(consoleCss).toContain('min-height: 54px');
+    expect(consoleCss).toContain('animation: console-view-swap 190ms ease both');
+    expect(readCssBlock(consoleCss, '.trash-view')).toContain('display: flex');
+    expect(readCssBlock(consoleCss, '.inline-trash-list')).toContain('overflow: auto');
+    expect(readCssBlock(consoleCss, '.trash-card')).toContain('background: rgba(241, 245, 249, 0.52)');
+    expect(readCssBlock(consoleCss, '.trash-bulk-actions')).toContain('grid-template-columns: 1fr 1fr');
+    expect(consoleCss).not.toContain('.trash-dialog');
+    expect(readCssBlock(consoleCss, '.console-card-actions')).toContain('align-self: center');
+    expect(readCssBlock(consoleCss, '.console-card-actions')).toContain('align-items: center');
+    expect(readCssBlock(consoleCss, '.console-card-actions button')).toContain('display: flex');
+    expect(readCssBlock(consoleCss, '.console-card-actions button')).toContain('align-items: center');
+    expect(readCssBlock(consoleCss, '.console-card-actions button')).toContain('justify-content: center');
+    expect(capabilities.windows).toContain('detached-card-*');
+    expect(readCssBlock(consoleCss, '.console-card')).toContain('height: 54px');
+    expect(readCssBlock(detachedCardCss, '.detached-card-stage')).toContain('background: transparent');
+    expect(readCssBlock(detachedCardCss, '.detached-card-stage')).toContain('width: 292px');
+    expect(readCssBlock(detachedCardCss, '.detached-card-stage')).toContain('max-height: 54px');
+    expect(readCssBlock(detachedCardCss, '.detached-card')).toContain('width: 292px');
+    expect(readCssBlock(detachedCardCss, '.detached-card')).toContain('height: 54px');
+    expect(readCssBlock(detachedCardCss, '.detached-card')).toContain('max-width: 292px');
+    expect(readCssBlock(detachedCardCss, '.detached-card')).toContain('min-height: 54px');
+    expect(readCssBlock(detachedCardCss, '.detached-card .console-card-actions')).toContain('opacity: 1');
+    expect(detachedCardCss).not.toContain('.pin-button');
+    expect(boardCss).toContain('grid-template-rows: 46px 1fr');
+    expect(boardCss).toContain('width: 30px');
+    expect(boardCss).toContain('min-width: 120px');
+    expect(baseCss).not.toContain('calc(100vw -');
+    expect(baseCss).not.toContain('box-shadow: 0 24px');
+  });
+});
