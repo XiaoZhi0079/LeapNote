@@ -383,6 +383,36 @@ describe('ConsoleWindow', () => {
     expect(emitDetachedCardDockConfirm).toHaveBeenCalledWith({ cardId: 'card_2' });
   });
 
+  test('does not confirm docking when the dropped card is already deleted', async () => {
+    vi.mocked(emitDetachedCardDockConfirm).mockClear();
+    const deletedDetachedCard = {
+      ...cardFixture('card_2', '已删除拖回卡片', 'detached', 2000),
+      sync: {
+        deviceId: null,
+        revision: 2,
+        updatedAt: '2026-05-17T00:00:00.000Z',
+        deletedAt: '2026-05-17T01:00:00.000Z'
+      }
+    };
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '保留插槽卡', 'slot', 1000),
+        deletedDetachedCard
+      ],
+      nodes: [],
+      edges: []
+    });
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+
+    await dispatchDetachedDragMove({ cardId: 'card_2', screenX: 80, screenY: 190, height: 54 });
+    await dispatchDetachedDrop({ cardId: 'card_2', screenX: 80, screenY: 190 });
+
+    expect(screen.queryByText('已删除拖回卡片')).not.toBeInTheDocument();
+    expect(emitDetachedCardDockConfirm).not.toHaveBeenCalled();
+    expect(document.querySelector('.dock-placeholder')).not.toBeInTheDocument();
+  });
+
   test('docks before a filtered visible card at its full slot index', async () => {
     await renderConsoleWithState({
       cards: [

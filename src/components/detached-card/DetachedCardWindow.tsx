@@ -14,7 +14,7 @@ import {
   openConsole,
   setAlwaysOnTop
 } from '../../app/windowBridge';
-import { getCurrentStageText } from '../../domain/selectors';
+import { getCurrentStageText, getSlotCardsInOrder } from '../../domain/selectors';
 
 type DragState = {
   pointerId: number;
@@ -23,7 +23,7 @@ type DragState = {
 };
 
 export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
-  const { state } = useNoteHelperStore();
+  const { state, dockCardAtAction } = useNoteHelperStore();
   const [isPinned, setIsPinned] = useState(false);
   const dragStateRef = useRef<DragState | null>(null);
   const card = state.cards.find((item) => item.id === cardId);
@@ -171,6 +171,7 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
             aria-label="收回"
             type="button"
             onClick={() => {
+              dockCardAtAction(card.id, getSlotCardsInOrder(state).length);
               markCardRecalled(card.id);
               void openConsole();
             }}

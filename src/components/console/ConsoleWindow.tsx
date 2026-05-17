@@ -179,9 +179,12 @@ export const ConsoleWindow = () => {
     const handleDrop = async (payload: DetachedCardDropPayload) => {
       await refreshWindowPhysicalOrigin();
       const currentDockState = dockDragStateRef.current;
+      const droppedCard = state.cards.find((card) => card.id === payload.cardId);
       if (
         !currentDockState ||
         currentDockState.cardId !== payload.cardId ||
+        !droppedCard ||
+        droppedCard.sync.deletedAt !== null ||
         !isInsideCardList(payload.screenX, payload.screenY)
       ) {
         setNextDockDragState(null);
@@ -226,7 +229,7 @@ export const ConsoleWindow = () => {
       window.removeEventListener('notehelper:test-detached-card-drag-move', handleTestDragMove);
       window.removeEventListener('notehelper:test-detached-card-drop', handleTestDrop);
     };
-  }, [dockCardAtAction]);
+  }, [dockCardAtAction, state.cards]);
 
   const saveDraft = () => {
     const goal = draftGoal.trim();

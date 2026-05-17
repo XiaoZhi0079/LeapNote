@@ -214,4 +214,17 @@ describe('DetachedCardWindow', () => {
 
     expect(mocks.closeCurrentWindow).toHaveBeenCalledTimes(1);
   });
+
+  test('recall button docks the card back into the slot list before closing', async () => {
+    await renderDetachedCard();
+
+    fireEvent.click(screen.getByRole('button', { name: '收回' }));
+
+    await waitFor(() => {
+      const savedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
+      expect(savedState.cards[0]).toMatchObject({ id: 'card_1', placement: 'slot' });
+    });
+    expect(mocks.markCardRecalled).toHaveBeenCalledWith('card_1');
+    expect(mocks.openConsole).toHaveBeenCalledTimes(1);
+  });
 });
