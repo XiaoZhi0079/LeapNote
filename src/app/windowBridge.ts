@@ -1,8 +1,16 @@
 import { invoke } from '@tauri-apps/api/core';
-import { getCurrentWindow } from '@tauri-apps/api/window';
+import { emit, listen } from '@tauri-apps/api/event';
+import { cursorPosition, getCurrentWindow, PhysicalPosition } from '@tauri-apps/api/window';
 
 const hasTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 const DETACHED_CARD_WINDOW_FEATURES = 'width=292,height=54';
+const DETACHED_CARD_DRAG_MOVE_EVENT = 'notehelper:detached-card-drag-move';
+const DETACHED_CARD_DROP_EVENT = 'notehelper:detached-card-drop';
+const DETACHED_CARD_DOCK_CONFIRM_EVENT = 'notehelper:detached-card-dock-confirm';
+
+export type DetachedCardDragMovePayload = { cardId: string; screenX: number; screenY: number; height: number };
+export type DetachedCardDropPayload = { cardId: string; screenX: number; screenY: number };
+export type DetachedCardDockConfirmPayload = { cardId: string };
 
 export const openDetachedCard = async (cardId: string): Promise<void> => {
   if (hasTauri()) {
@@ -72,4 +80,68 @@ export const startDraggingCurrentWindow = async (): Promise<void> => {
   if (hasTauri()) {
     await getCurrentWindow().startDragging();
   }
+};
+
+export const getCursorScreenPosition = async (): Promise<{ x: number; y: number } | null> => {
+  if (!hasTauri()) return null;
+
+  const position = await cursorPosition();
+  return { x: position.x, y: position.y };
+};
+
+export const getCurrentWindowOuterPosition = async (): Promise<{ x: number; y: number } | null> => {
+  if (!hasTauri()) return null;
+
+  const position = await getCurrentWindow().outerPosition();
+  return { x: position.x, y: position.y };
+};
+
+export const moveCurrentWindowTo = async (x: number, y: number): Promise<boolean> => {
+  if (!hasTauri()) return false;
+
+  await getCurrentWindow().setPosition(new PhysicalPosition(x, y));
+  return true;
+};
+
+export const emitDetachedCardDragMove = async (payload: DetachedCardDragMovePayload): Promise<boolean> => {
+  if (!hasTauri()) return false;
+
+  await emit(DETACHED_CARD_DRAG_MOVE_EVENT, payload);
+  return true;
+};
+
+export const emitDetachedCardDrop = async (payload: DetachedCardDropPayload): Promise<boolean> => {
+  if (!hasTauri()) return false;
+
+  await emit(DETACHED_CARD_DROP_EVENT, payload);
+  return true;
+};
+
+export const emitDetachedCardDockConfirm = async (payload: DetachedCardDockConfirmPayload): Promise<boolean> => {
+  if (!hasTauri()) return false;
+
+  await emit(DETACHED_CARD_DOCK_CONFIRM_EVENT, payload);
+  return true;
+};
+
+export const onDetachedCardDragMove = async (
+  handler: (payload: DetachedCardDragMovePayload) => void
+): Promise<() => void> => {
+  if (!hasTauri()) return () => undefined;
+
+  return listen<DetachedCardDragMovePayload>(DETACHED_CARD_DRAG_MOVE_EVENT, (event) => handler(event.payload));
+};
+
+export const onDetachedCardDrop = async (handler: (payload: DetachedCardDropPayload) => void): Promise<() => void> => {
+  if (!hasTauri()) return () => undefined;
+
+  return listen<DetachedCardDropPayload>(DETACHED_CARD_DROP_EVENT, (event) => handler(event.payload));
+};
+
+export const onDetachedCardDockConfirm = async (
+  handler: (payload: DetachedCardDockConfirmPayload) => void
+): Promise<() => void> => {
+  if (!hasTauri()) return () => undefined;
+
+  return listen<DetachedCardDockConfirmPayload>(DETACHED_CARD_DOCK_CONFIRM_EVENT, (event) => handler(event.payload));
 };

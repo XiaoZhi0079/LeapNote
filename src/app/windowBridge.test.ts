@@ -1,5 +1,17 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { openBoard, openDetachedCard } from './windowBridge';
+import {
+  emitDetachedCardDragMove,
+  emitDetachedCardDockConfirm,
+  emitDetachedCardDrop,
+  getCurrentWindowOuterPosition,
+  getCursorScreenPosition,
+  moveCurrentWindowTo,
+  onDetachedCardDockConfirm,
+  onDetachedCardDragMove,
+  onDetachedCardDrop,
+  openBoard,
+  openDetachedCard
+} from './windowBridge';
 
 describe('windowBridge browser fallback', () => {
   beforeEach(() => {
@@ -24,5 +36,45 @@ describe('windowBridge browser fallback', () => {
     await openBoard('card_1');
 
     expect(open).toHaveBeenCalledWith('?window=board&cardId=card_1', 'board-card_1', 'width=800,height=600');
+  });
+
+  test('does not move the current window when Tauri is unavailable', async () => {
+    await expect(moveCurrentWindowTo(10, 20)).resolves.toBe(false);
+  });
+
+  test('does not read screen positions when Tauri is unavailable', async () => {
+    await expect(getCursorScreenPosition()).resolves.toBeNull();
+    await expect(getCurrentWindowOuterPosition()).resolves.toBeNull();
+  });
+
+  test('does not emit detached card drag move events when Tauri is unavailable', async () => {
+    await expect(
+      emitDetachedCardDragMove({ cardId: 'card_1', screenX: 10, screenY: 20, height: 54 })
+    ).resolves.toBe(false);
+  });
+
+  test('does not emit detached card drop events when Tauri is unavailable', async () => {
+    await expect(emitDetachedCardDrop({ cardId: 'card_1', screenX: 10, screenY: 20 })).resolves.toBe(false);
+  });
+
+  test('does not emit detached card dock confirm events when Tauri is unavailable', async () => {
+    await expect(emitDetachedCardDockConfirm({ cardId: 'card_1' })).resolves.toBe(false);
+  });
+
+  test('returns no-op detached card event unlisteners when Tauri is unavailable', async () => {
+    const onDragMove = vi.fn();
+    const onDrop = vi.fn();
+    const onDockConfirm = vi.fn();
+
+    const unlistenDragMove = await onDetachedCardDragMove(onDragMove);
+    const unlistenDrop = await onDetachedCardDrop(onDrop);
+    const unlistenDockConfirm = await onDetachedCardDockConfirm(onDockConfirm);
+
+    expect(unlistenDragMove()).toBeUndefined();
+    expect(unlistenDrop()).toBeUndefined();
+    expect(unlistenDockConfirm()).toBeUndefined();
+    expect(onDragMove).not.toHaveBeenCalled();
+    expect(onDrop).not.toHaveBeenCalled();
+    expect(onDockConfirm).not.toHaveBeenCalled();
   });
 });

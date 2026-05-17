@@ -9,6 +9,7 @@ import {
   detachCard,
   deleteEdge,
   deleteNode,
+  dockCardAt,
   markCurrentNode,
   moveCardToTrash,
   permanentlyDeleteAllTrashedCards,
@@ -30,6 +31,7 @@ type StoreContextValue = {
   createCardAction(title: string, goal: string): string;
   updateCardAction(cardId: string, title: string, goal: string, colorStatus?: ColorStatus): void;
   detachCardAction(cardId: string): void;
+  dockCardAtAction(cardId: string, insertIndex: number): void;
   trashCardAction(cardId: string): void;
   restoreCardAction(cardId: string): void;
   restoreAllTrashedCardsAction(): void;
@@ -122,6 +124,9 @@ export const NoteHelperStoreProvider = ({ children }: { children: React.ReactNod
       },
       detachCardAction(cardId) {
         setState((current) => detachCard(current, cardId, now()));
+      },
+      dockCardAtAction(cardId, insertIndex) {
+        setState((current) => dockCardAt(current, cardId, insertIndex, now()));
       },
       trashCardAction(cardId) {
         setState((current) => moveCardToTrash(current, cardId, now()));
