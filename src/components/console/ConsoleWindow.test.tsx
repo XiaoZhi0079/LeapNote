@@ -168,6 +168,7 @@ describe('ConsoleWindow', () => {
     fireEvent.pointerMove(dragTarget, { pointerId: 1, clientX: 78, clientY: 22 });
     expect(document.querySelector('.drag-card-ghost')).toHaveTextContent('脱离插槽卡片');
     expect(document.querySelector('.drag-card-ghost')).toHaveTextContent('当前阶段：还没有当前阶段');
+    await waitFor(() => expect(document.querySelector('.outbound-placeholder')).toBeInTheDocument());
     fireEvent.pointerUp(dragTarget, { pointerId: 1, clientX: 78, clientY: 22 });
 
     await waitFor(() =>
@@ -209,7 +210,7 @@ describe('ConsoleWindow', () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
 
-  test('does not open a floating card when pointer dragging is cancelled', async () => {
+  test('keeps a threshold-crossed drag detached when pointer dragging is cancelled', async () => {
     localStorage.clear();
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
@@ -231,7 +232,8 @@ describe('ConsoleWindow', () => {
     fireEvent.pointerMove(dragTarget, { pointerId: 3, clientX: 90, clientY: 20 });
     fireEvent.pointerCancel(dragTarget, { pointerId: 3, clientX: 90, clientY: 20 });
 
-    expect(open).not.toHaveBeenCalled();
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('button', { name: /不打开窗口/ })).not.toBeInTheDocument();
   });
 
   test('switches to an inline trash view from the toolbar instead of opening a dialog', async () => {
