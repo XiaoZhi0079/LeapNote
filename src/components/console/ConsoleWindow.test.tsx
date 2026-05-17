@@ -1,10 +1,111 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { NoteHelperStoreProvider } from '../../app/NoteHelperStore';
+import { emitDetachedCardDockConfirm, getCurrentWindowOuterPosition } from '../../app/windowBridge';
+import type { Card, CardPlacement, NoteHelperState } from '../../domain/types';
 import { ConsoleWindow } from './ConsoleWindow';
 
+vi.mock('../../app/windowBridge', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../app/windowBridge')>();
+  return {
+    ...actual,
+    emitDetachedCardDockConfirm: vi.fn(actual.emitDetachedCardDockConfirm),
+    getCurrentWindowOuterPosition: vi.fn(actual.getCurrentWindowOuterPosition)
+  };
+});
+
+const cardFixture = (id: string, goal: string, placement: CardPlacement, sortOrder: number): Card => ({
+  id,
+  title: goal,
+  goal,
+  status: 'active',
+  colorStatus: 'active',
+  placement,
+  sortOrder,
+  currentNodeId: null,
+  createdAt: '2026-05-17T00:00:00.000Z',
+  updatedAt: '2026-05-17T00:00:00.000Z',
+  sync: {
+    deviceId: null,
+    revision: 1,
+    updatedAt: '2026-05-17T00:00:00.000Z',
+    deletedAt: null
+  }
+});
+
+const renderConsoleWithState = async (state: NoteHelperState) => {
+  localStorage.clear();
+  localStorage.setItem('notehelper.state', JSON.stringify(state));
+  render(
+    <NoteHelperStoreProvider>
+      <ConsoleWindow />
+    </NoteHelperStoreProvider>
+  );
+  await waitFor(() => {
+    state.cards
+      .filter((card) => card.placement !== 'detached')
+      .forEach((card) => expect(screen.getByText(card.goal)).toBeInTheDocument());
+  });
+};
+
+const mockCardListGeometry = (list: Element, cardRects: Array<Pick<DOMRect, 'top' | 'bottom' | 'height'>>) => {
+  vi.spyOn(list, 'getBoundingClientRect').mockReturnValue({
+    x: 0,
+    y: 100,
+    top: 100,
+    bottom: 320,
+    left: 10,
+    right: 310,
+    width: 300,
+    height: 220,
+    toJSON: () => ({})
+  } as DOMRect);
+
+  Array.from(list.querySelectorAll('.console-card')).forEach((card, index) => {
+    const rect = cardRects[index];
+    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue({
+      x: 10,
+      y: rect.top,
+      top: rect.top,
+      bottom: rect.bottom,
+      left: 10,
+      right: 310,
+      width: 300,
+      height: rect.height,
+      toJSON: () => ({})
+    } as DOMRect);
+  });
+};
+
+const dispatchDetachedDragMove = async (payload: { cardId: string; screenX: number; screenY: number; height: number }) => {
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent('notehelper:test-detached-card-drag-move', { detail: payload }));
+    await Promise.resolve();
+  });
+};
+
+const dispatchDetachedDrop = async (payload: { cardId: string; screenX: number; screenY: number }) => {
+  await act(async () => {
+    window.dispatchEvent(new CustomEvent('notehelper:test-detached-card-drop', { detail: payload }));
+    await Promise.resolve();
+  });
+};
+
+const mockWindowScreenOrigin = (screenX: number, screenY: number) => {
+  vi.spyOn(window, 'screenX', 'get').mockReturnValue(screenX);
+  vi.spyOn(window, 'screenY', 'get').mockReturnValue(screenY);
+};
+
+const mockDevicePixelRatio = (devicePixelRatio: number) => {
+  vi.spyOn(window, 'devicePixelRatio', 'get').mockReturnValue(devicePixelRatio);
+};
+
 describe('ConsoleWindow', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   test('new card flow only asks for a goal instead of a card title', async () => {
     localStorage.clear();
     render(
@@ -179,6 +280,239 @@ describe('ConsoleWindow', () => {
     await userEvent.click(screen.getByRole('button', { name: '删除卡片' }));
 
     expect(screen.getByRole('button', { name: '打开回收站' })).not.toHaveClass('has-trash');
+  });
+
+  test('lists searchable slot cards by persisted slot order', async () => {
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_2', '第二个可搜索目标', 'slot', 2000),
+        cardFixture('card_1', '第一个可搜索目标', 'slot', 1000),
+        cardFixture('card_3', '可搜索但已脱离', 'detached', 500)
+      ],
+      nodes: [],
+      edges: []
+    });
+
+    await userEvent.type(screen.getByLabelText('搜索卡片'), '可搜索');
+
+    expect(Array.from(document.querySelectorAll('.console-card-text strong')).map((item) => item.textContent)).toEqual([
+      '第一个可搜索目标',
+      '第二个可搜索目标'
+    ]);
+  });
+
+  test('shows a dock placeholder when a detached card is dragged over the card list', async () => {
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '第一张插槽卡', 'slot', 1000),
+        cardFixture('card_2', '等待拖回的卡片', 'detached', 2000)
+      ],
+      nodes: [],
+      edges: []
+    });
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+
+    await dispatchDetachedDragMove({ cardId: 'card_2', screenX: 80, screenY: 125, height: 54 });
+
+    expect(list).toHaveClass('is-dock-over');
+    const placeholder = document.querySelector('.dock-placeholder') as HTMLElement;
+    expect(placeholder).toBeInTheDocument();
+    expect(placeholder).toHaveStyle({ height: '54px' });
+  });
+
+  test('uses screen coordinates for dock hit testing when the console window is offset', async () => {
+    mockWindowScreenOrigin(400, 300);
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '偏移窗口内的插槽卡', 'slot', 1000),
+        cardFixture('card_2', '偏移窗口拖回卡片', 'detached', 2000)
+      ],
+      nodes: [],
+      edges: []
+    });
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+
+    await dispatchDetachedDragMove({ cardId: 'card_2', screenX: 480, screenY: 425, height: 54 });
+
+    expect(list).toHaveClass('is-dock-over');
+    expect(document.querySelector('.dock-placeholder')).toBeInTheDocument();
+  });
+
+  test('docks a detached card into the list order when dropped over the card list', async () => {
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '第一张插槽卡', 'slot', 1000),
+        cardFixture('card_2', '拖回后可见', 'detached', 2000)
+      ],
+      nodes: [],
+      edges: []
+    });
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+
+    expect(screen.queryByText('拖回后可见')).not.toBeInTheDocument();
+
+    await dispatchDetachedDragMove({ cardId: 'card_2', screenX: 80, screenY: 190, height: 54 });
+    await dispatchDetachedDrop({ cardId: 'card_2', screenX: 80, screenY: 190 });
+
+    expect(await screen.findByText('拖回后可见')).toBeInTheDocument();
+    expect(document.querySelector('.dock-placeholder')).not.toBeInTheDocument();
+    expect(list).not.toHaveClass('is-dock-over');
+  });
+
+  test('confirms docking after a successful screen-coordinate drop', async () => {
+    mockWindowScreenOrigin(400, 300);
+    vi.mocked(emitDetachedCardDockConfirm).mockClear();
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '确认前插槽卡', 'slot', 1000),
+        cardFixture('card_2', '确认拖回卡片', 'detached', 2000)
+      ],
+      nodes: [],
+      edges: []
+    });
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+
+    await dispatchDetachedDragMove({ cardId: 'card_2', screenX: 480, screenY: 490, height: 54 });
+    await dispatchDetachedDrop({ cardId: 'card_2', screenX: 480, screenY: 490 });
+
+    expect(await screen.findByText('确认拖回卡片')).toBeInTheDocument();
+    expect(emitDetachedCardDockConfirm).toHaveBeenCalledWith({ cardId: 'card_2' });
+  });
+
+  test('docks before a filtered visible card at its full slot index', async () => {
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_a', '隐藏 A', 'slot', 1000),
+        cardFixture('card_b', '筛选目标 B', 'slot', 2000),
+        cardFixture('card_c', '隐藏 C', 'slot', 3000),
+        cardFixture('card_d', '筛选目标 D', 'detached', 4000)
+      ],
+      nodes: [],
+      edges: []
+    });
+    await userEvent.type(screen.getByLabelText('搜索卡片'), '筛选目标');
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+
+    await dispatchDetachedDragMove({ cardId: 'card_d', screenX: 80, screenY: 125, height: 54 });
+    await dispatchDetachedDrop({ cardId: 'card_d', screenX: 80, screenY: 125 });
+    await screen.findByText('筛选目标 D');
+    await userEvent.clear(screen.getByLabelText('搜索卡片'));
+
+    expect(Array.from(document.querySelectorAll('.console-card-text strong')).map((item) => item.textContent)).toEqual([
+      '隐藏 A',
+      '筛选目标 D',
+      '筛选目标 B',
+      '隐藏 C'
+    ]);
+  });
+
+  test('docks after a filtered visible card at its next full slot index', async () => {
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_a', '隐藏 A', 'slot', 1000),
+        cardFixture('card_b', '筛选目标 B', 'slot', 2000),
+        cardFixture('card_c', '隐藏 C', 'slot', 3000),
+        cardFixture('card_d', '筛选目标 D', 'detached', 4000)
+      ],
+      nodes: [],
+      edges: []
+    });
+    await userEvent.type(screen.getByLabelText('搜索卡片'), '筛选目标');
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+
+    await dispatchDetachedDragMove({ cardId: 'card_d', screenX: 80, screenY: 190, height: 54 });
+    await dispatchDetachedDrop({ cardId: 'card_d', screenX: 80, screenY: 190 });
+    await screen.findByText('筛选目标 D');
+    await userEvent.clear(screen.getByLabelText('搜索卡片'));
+
+    expect(Array.from(document.querySelectorAll('.console-card-text strong')).map((item) => item.textContent)).toEqual([
+      '隐藏 A',
+      '筛选目标 B',
+      '筛选目标 D',
+      '隐藏 C'
+    ]);
+  });
+
+  test('uses physical window origin and device scale for dock hit testing when available', async () => {
+    mockDevicePixelRatio(2);
+    vi.mocked(getCurrentWindowOuterPosition).mockResolvedValue({ x: 1000, y: 800 });
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '物理坐标插槽卡', 'slot', 1000),
+        cardFixture('card_2', '物理坐标拖回卡片', 'detached', 2000)
+      ],
+      nodes: [],
+      edges: []
+    });
+    await waitFor(() => expect(getCurrentWindowOuterPosition).toHaveBeenCalled());
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+
+    await dispatchDetachedDragMove({ cardId: 'card_2', screenX: 1160, screenY: 1050, height: 54 });
+
+    expect(list).toHaveClass('is-dock-over');
+    expect(document.querySelector('.dock-placeholder')).toBeInTheDocument();
+  });
+
+  test('refreshes physical window origin during drag before hit testing', async () => {
+    mockDevicePixelRatio(2);
+    vi.mocked(getCurrentWindowOuterPosition).mockResolvedValue({ x: 1000, y: 800 });
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '移动后插槽卡', 'slot', 1000),
+        cardFixture('card_2', '移动后拖回卡片', 'detached', 2000)
+      ],
+      nodes: [],
+      edges: []
+    });
+    await waitFor(() => expect(getCurrentWindowOuterPosition).toHaveBeenCalled());
+    vi.mocked(getCurrentWindowOuterPosition).mockClear();
+    vi.mocked(getCurrentWindowOuterPosition).mockResolvedValue({ x: 1300, y: 900 });
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+
+    await dispatchDetachedDragMove({ cardId: 'card_2', screenX: 1460, screenY: 1150, height: 54 });
+
+    expect(getCurrentWindowOuterPosition).toHaveBeenCalledTimes(1);
+    expect(list).toHaveClass('is-dock-over');
+    expect(document.querySelector('.dock-placeholder')).toBeInTheDocument();
+  });
+
+  test('renders the dock placeholder at the computed insert index', async () => {
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '上方卡片', 'slot', 1000),
+        cardFixture('card_2', '下方卡片', 'slot', 2000),
+        cardFixture('card_3', '拖回到中间', 'detached', 3000)
+      ],
+      nodes: [],
+      edges: []
+    });
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [
+      { top: 120, bottom: 174, height: 54 },
+      { top: 180, bottom: 234, height: 54 }
+    ]);
+
+    await dispatchDetachedDragMove({ cardId: 'card_3', screenX: 80, screenY: 176, height: 40 });
+
+    expect(
+      Array.from(list.querySelectorAll('.console-card-text')).map((button) => button.textContent)
+    ).toEqual([
+      expect.stringContaining('上方卡片'),
+      expect.stringContaining('下方卡片')
+    ]);
+    expect(Array.from(list.children).map((child) => child.className)).toEqual([
+      expect.stringContaining('console-card'),
+      'dock-placeholder',
+      expect.stringContaining('console-card')
+    ]);
   });
 
   test('restores all cards and permanently deletes one card from the inline trash view', async () => {

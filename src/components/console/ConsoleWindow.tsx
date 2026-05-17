@@ -1,9 +1,18 @@
 import { ArrowLeft, PanelTopOpen, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useNoteHelperStore } from '../../app/NoteHelperStore';
-import { openBoard, openDetachedCard } from '../../app/windowBridge';
+import {
+  emitDetachedCardDockConfirm,
+  getCurrentWindowOuterPosition,
+  onDetachedCardDragMove,
+  onDetachedCardDrop,
+  openBoard,
+  openDetachedCard,
+  type DetachedCardDragMovePayload,
+  type DetachedCardDropPayload
+} from '../../app/windowBridge';
 import { searchCards } from '../../domain/mutations';
-import { getCurrentStageText } from '../../domain/selectors';
+import { getCurrentStageText, getSlotCardsInOrder } from '../../domain/selectors';
 import { WindowShell } from '../shared/WindowShell';
 
 const CARD_DRAG_THRESHOLD = 48;
@@ -20,12 +29,21 @@ type CardDragState = {
   isPastThreshold: boolean;
 };
 
+type DockDragState = {
+  cardId: string;
+  insertIndex: number;
+  fullInsertIndex: number;
+  placeholderHeight: number;
+  isOver: boolean;
+};
+
 export const ConsoleWindow = () => {
   const {
     state,
     createCardAction,
     updateCardAction,
     detachCardAction,
+    dockCardAtAction,
     trashCardAction,
     restoreCardAction,
     restoreAllTrashedCardsAction,
@@ -39,14 +57,26 @@ export const ConsoleWindow = () => {
   const [isTrashView, setIsTrashView] = useState(false);
   const [recalledCardId, setRecalledCardId] = useState<string | null>(null);
   const [dragState, setDragState] = useState<CardDragState | null>(null);
+  const [dockDragState, setDockDragState] = useState<DockDragState | null>(null);
+  const cardListRef = useRef<HTMLDivElement | null>(null);
   const dragStateRef = useRef<CardDragState | null>(null);
+  const dockDragStateRef = useRef<DockDragState | null>(null);
+  const windowPhysicalOriginRef = useRef<{ x: number; y: number } | null>(null);
   const skipNextCardClickRef = useRef(false);
   const editingCard = state.cards.find((card) => card.id === editingCardId);
-  const cards = useMemo(
-    () => searchCards(state, query).filter((card) => card.placement !== 'detached'),
-    [state, query]
-  );
+  const slotCards = useMemo(() => getSlotCardsInOrder(state), [state]);
+  const cards = useMemo(() => {
+    const searchableCardIds = new Set(searchCards(state, query).map((card) => card.id));
+    return slotCards.filter((card) => searchableCardIds.has(card.id));
+  }, [query, slotCards, state]);
+  const slotCardsRef = useRef(slotCards);
+  const cardsRef = useRef(cards);
   const trashedCards = state.cards.filter((card) => card.sync.deletedAt !== null);
+
+  useEffect(() => {
+    slotCardsRef.current = slotCards;
+    cardsRef.current = cards;
+  }, [cards, slotCards]);
 
   useEffect(() => {
     const handleRecall = () => {
@@ -66,6 +96,137 @@ export const ConsoleWindow = () => {
     handleRecall();
     return () => window.removeEventListener('storage', handleRecall);
   }, []);
+
+  useEffect(() => {
+    const setNextDockDragState = (nextState: DockDragState | null) => {
+      dockDragStateRef.current = nextState;
+      setDockDragState(nextState);
+    };
+
+    const toScreenRect = (rect: DOMRect) => {
+      const physicalOrigin = windowPhysicalOriginRef.current;
+      const scale = physicalOrigin ? window.devicePixelRatio : 1;
+      const originX = physicalOrigin?.x ?? window.screenX;
+      const originY = physicalOrigin?.y ?? window.screenY;
+      return {
+        left: originX + rect.left * scale,
+        right: originX + rect.right * scale,
+        top: originY + rect.top * scale,
+        bottom: originY + rect.bottom * scale,
+        height: rect.height * scale
+      };
+    };
+
+    const getFullInsertIndex = (visibleInsertIndex: number) => {
+      const visibleCards = cardsRef.current;
+      const fullSlotCards = slotCardsRef.current;
+      if (visibleCards.length === 0) return fullSlotCards.length;
+      if (visibleInsertIndex <= 0) {
+        const firstVisibleFullIndex = fullSlotCards.findIndex((card) => card.id === visibleCards[0].id);
+        return firstVisibleFullIndex === -1 ? 0 : firstVisibleFullIndex;
+      }
+      if (visibleInsertIndex >= visibleCards.length) {
+        const lastVisibleFullIndex = fullSlotCards.findIndex(
+          (card) => card.id === visibleCards[visibleCards.length - 1].id
+        );
+        return lastVisibleFullIndex === -1 ? fullSlotCards.length : lastVisibleFullIndex + 1;
+      }
+
+      const nextVisibleFullIndex = fullSlotCards.findIndex((card) => card.id === visibleCards[visibleInsertIndex].id);
+      return nextVisibleFullIndex === -1 ? fullSlotCards.length : nextVisibleFullIndex;
+    };
+
+    const refreshWindowPhysicalOrigin = async () => {
+      const position = await getCurrentWindowOuterPosition();
+      windowPhysicalOriginRef.current = position;
+    };
+
+    const isInsideCardList = (screenX: number, screenY: number) => {
+      const list = cardListRef.current;
+      if (!list) return false;
+      const rect = toScreenRect(list.getBoundingClientRect());
+      return screenX >= rect.left && screenX <= rect.right && screenY >= rect.top && screenY <= rect.bottom;
+    };
+
+    const getInsertIndex = (screenY: number) => {
+      const list = cardListRef.current;
+      if (!list) return 0;
+      const cardElements = Array.from(list.querySelectorAll<HTMLElement>('.console-card'));
+      const nextIndex = cardElements.findIndex((cardElement) => {
+        const rect = toScreenRect(cardElement.getBoundingClientRect());
+        return screenY < rect.top + rect.height / 2;
+      });
+      return nextIndex === -1 ? cardElements.length : nextIndex;
+    };
+
+    const handleDragMove = async (payload: DetachedCardDragMovePayload) => {
+      await refreshWindowPhysicalOrigin();
+      if (!isInsideCardList(payload.screenX, payload.screenY)) {
+        setNextDockDragState(null);
+        return;
+      }
+
+      const insertIndex = getInsertIndex(payload.screenY);
+      setNextDockDragState({
+        cardId: payload.cardId,
+        insertIndex,
+        fullInsertIndex: getFullInsertIndex(insertIndex),
+        placeholderHeight: payload.height,
+        isOver: true
+      });
+    };
+
+    const handleDrop = async (payload: DetachedCardDropPayload) => {
+      await refreshWindowPhysicalOrigin();
+      const currentDockState = dockDragStateRef.current;
+      if (
+        !currentDockState ||
+        currentDockState.cardId !== payload.cardId ||
+        !isInsideCardList(payload.screenX, payload.screenY)
+      ) {
+        setNextDockDragState(null);
+        return;
+      }
+
+      dockCardAtAction(payload.cardId, currentDockState.fullInsertIndex);
+      setNextDockDragState(null);
+      void emitDetachedCardDockConfirm({ cardId: payload.cardId });
+    };
+
+    const handleTestDragMove = (event: Event) => {
+      void handleDragMove((event as CustomEvent<DetachedCardDragMovePayload>).detail);
+    };
+    const handleTestDrop = (event: Event) => {
+      void handleDrop((event as CustomEvent<DetachedCardDropPayload>).detail);
+    };
+
+    let isMounted = true;
+    let removeDragMoveBridgeListener: (() => void) | null = null;
+    let removeDropBridgeListener: (() => void) | null = null;
+
+    void getCurrentWindowOuterPosition().then((position) => {
+      if (isMounted) windowPhysicalOriginRef.current = position;
+    });
+    void onDetachedCardDragMove(handleDragMove).then((removeListener) => {
+      if (isMounted) removeDragMoveBridgeListener = removeListener;
+      else removeListener();
+    });
+    void onDetachedCardDrop(handleDrop).then((removeListener) => {
+      if (isMounted) removeDropBridgeListener = removeListener;
+      else removeListener();
+    });
+
+    window.addEventListener('notehelper:test-detached-card-drag-move', handleTestDragMove);
+    window.addEventListener('notehelper:test-detached-card-drop', handleTestDrop);
+
+    return () => {
+      isMounted = false;
+      removeDragMoveBridgeListener?.();
+      removeDropBridgeListener?.();
+      window.removeEventListener('notehelper:test-detached-card-drag-move', handleTestDragMove);
+      window.removeEventListener('notehelper:test-detached-card-drop', handleTestDrop);
+    };
+  }, [dockCardAtAction]);
 
   const saveDraft = () => {
     const goal = draftGoal.trim();
@@ -261,7 +422,10 @@ export const ConsoleWindow = () => {
             </div>
           </section>
         ) : (
-          <div className="console-view card-list">
+          <div
+            className={`console-view card-list ${dockDragState?.isOver ? 'is-dock-over' : ''}`}
+            ref={cardListRef}
+          >
             {(isCreating || editingCard) && (
               <form
                 className="new-card-form"
@@ -292,36 +456,43 @@ export const ConsoleWindow = () => {
             {cards.map((card, index) => {
               const currentStage = getCurrentStageText(state, card.id);
               return (
-                <article
-                  className={`console-card ${index === 0 ? 'is-selected' : ''} ${
-                    dragState?.cardId === card.id ? 'is-dragging-origin' : ''
-                  } ${recalledCardId === card.id ? 'is-recalled' : ''}`}
-                  key={card.id}
-                  onPointerDown={(event) => startCardDrag(card.id, card.goal, currentStage, event)}
-                  onPointerMove={moveCardDrag}
-                  onPointerUp={finishCardDrag}
-                  onPointerCancel={cancelCardDrag}
-                >
-                  <span className={`status-dot status-${card.colorStatus}`} />
-                  <button
-                    className="console-card-text"
-                    type="button"
-                    onClick={() => openCardFromClick(card.id)}
+                <Fragment key={card.id}>
+                  {dockDragState?.isOver && dockDragState.insertIndex === index && (
+                    <div className="dock-placeholder" style={{ height: dockDragState.placeholderHeight }} />
+                  )}
+                  <article
+                    className={`console-card ${index === 0 ? 'is-selected' : ''} ${
+                      dragState?.cardId === card.id ? 'is-dragging-origin' : ''
+                    } ${recalledCardId === card.id ? 'is-recalled' : ''}`}
+                    onPointerDown={(event) => startCardDrag(card.id, card.goal, currentStage, event)}
+                    onPointerMove={moveCardDrag}
+                    onPointerUp={finishCardDrag}
+                    onPointerCancel={cancelCardDrag}
                   >
-                    <strong>{card.goal}</strong>
-                    <span>当前阶段：{currentStage}</span>
-                  </button>
-                  <div className="console-card-actions">
-                    <button aria-label="打开画板" type="button" onClick={() => void openBoard(card.id)}>
-                      <PanelTopOpen size={16} />
+                    <span className={`status-dot status-${card.colorStatus}`} />
+                    <button
+                      className="console-card-text"
+                      type="button"
+                      onClick={() => openCardFromClick(card.id)}
+                    >
+                      <strong>{card.goal}</strong>
+                      <span>当前阶段：{currentStage}</span>
                     </button>
-                    <button aria-label="删除卡片" type="button" onClick={() => trashCardAction(card.id)}>
-                      <Trash2 size={16} />
-                    </button>
-                  </div>
-                </article>
+                    <div className="console-card-actions">
+                      <button aria-label="打开画板" type="button" onClick={() => void openBoard(card.id)}>
+                        <PanelTopOpen size={16} />
+                      </button>
+                      <button aria-label="删除卡片" type="button" onClick={() => trashCardAction(card.id)}>
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  </article>
+                </Fragment>
               );
             })}
+            {dockDragState?.isOver && dockDragState.insertIndex === cards.length && (
+              <div className="dock-placeholder" style={{ height: dockDragState.placeholderHeight }} />
+            )}
           </div>
         )}
 
