@@ -25,6 +25,23 @@ export const openDetachedCard = async (cardId: string): Promise<void> => {
   );
 };
 
+export const openDetachedCardAt = async (cardId: string, x: number, y: number): Promise<boolean> => {
+  if (!hasTauri()) {
+    await openDetachedCard(cardId);
+    return false;
+  }
+
+  await invoke('open_card_window_at', { cardId, x: Math.round(x), y: Math.round(y) });
+  return true;
+};
+
+export const moveDetachedCardTo = async (cardId: string, x: number, y: number): Promise<boolean> => {
+  if (!hasTauri()) return false;
+
+  await invoke('move_card_window', { cardId, x: Math.round(x), y: Math.round(y) });
+  return true;
+};
+
 export const openBoard = async (cardId: string): Promise<void> => {
   if (hasTauri()) {
     await invoke('open_board_window', { cardId });

@@ -16,6 +16,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::open_card_window,
+            commands::open_card_window_at,
+            commands::move_card_window,
             commands::open_board_window,
             commands::set_always_on_top,
             commands::set_current_window_always_on_top,

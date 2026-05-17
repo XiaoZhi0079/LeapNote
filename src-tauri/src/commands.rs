@@ -6,6 +6,26 @@ pub async fn open_card_window(app: tauri::AppHandle, card_id: String) -> Result<
 }
 
 #[tauri::command]
+pub async fn open_card_window_at(
+    app: tauri::AppHandle,
+    card_id: String,
+    x: i32,
+    y: i32,
+) -> Result<(), String> {
+    windows::open_or_focus_at(&app, "detached-card", &card_id, Some((x, y)))
+}
+
+#[tauri::command]
+pub async fn move_card_window(
+    app: tauri::AppHandle,
+    card_id: String,
+    x: i32,
+    y: i32,
+) -> Result<(), String> {
+    windows::move_detached_card(&app, &card_id, x, y)
+}
+
+#[tauri::command]
 pub async fn open_board_window(app: tauri::AppHandle, card_id: String) -> Result<(), String> {
     windows::open_or_focus(&app, "board", &card_id)
 }

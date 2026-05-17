@@ -162,10 +162,12 @@ describe('ConsoleWindow', () => {
     expect(document.querySelector('.drag-card-ghost')).toHaveTextContent('当前阶段：还没有当前阶段');
     fireEvent.pointerUp(dragTarget, { pointerId: 1, clientX: 78, clientY: 22 });
 
-    expect(open).toHaveBeenCalledWith(
-      expect.stringContaining('?window=detached-card&cardId='),
-      expect.stringContaining('detached-card-'),
-      'width=292,height=54'
+    await waitFor(() =>
+      expect(open).toHaveBeenCalledWith(
+        expect.stringContaining('?window=detached-card&cardId='),
+        expect.stringContaining('detached-card-'),
+        'width=292,height=54'
+      )
     );
     expect(screen.queryByRole('button', { name: /脱离插槽卡片/ })).not.toBeInTheDocument();
   });
@@ -360,6 +362,24 @@ describe('ConsoleWindow', () => {
     expect(await screen.findByText('拖回后可见')).toBeInTheDocument();
     expect(document.querySelector('.dock-placeholder')).not.toBeInTheDocument();
     expect(list).not.toHaveClass('is-dock-over');
+  });
+
+  test('docks a detached card on drop even when no prior drag move placeholder was received', async () => {
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '已有插槽卡', 'slot', 1000),
+        cardFixture('card_2', '直接松手拖回', 'detached', 2000)
+      ],
+      nodes: [],
+      edges: []
+    });
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+
+    await dispatchDetachedDrop({ cardId: 'card_2', screenX: 80, screenY: 190 });
+
+    expect(await screen.findByText('直接松手拖回')).toBeInTheDocument();
+    expect(document.querySelector('.dock-placeholder')).not.toBeInTheDocument();
   });
 
   test('confirms docking after a successful screen-coordinate drop', async () => {

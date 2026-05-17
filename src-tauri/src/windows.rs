@@ -1,4 +1,7 @@
-use tauri::{AppHandle, LogicalSize, Manager, Size, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, LogicalSize, Manager, PhysicalPosition, Position, Size, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder,
+};
 
 const DETACHED_CARD_WIDTH: f64 = 292.0;
 const DETACHED_CARD_HEIGHT: f64 = 54.0;
@@ -9,10 +12,22 @@ pub fn prepare_native_window(window: &WebviewWindow) {
 }
 
 pub fn open_or_focus(app: &AppHandle, kind: &str, card_id: &str) -> Result<(), String> {
+    open_or_focus_at(app, kind, card_id, None)
+}
+
+pub fn open_or_focus_at(
+    app: &AppHandle,
+    kind: &str,
+    card_id: &str,
+    position: Option<(i32, i32)>,
+) -> Result<(), String> {
     let label = format!("{}-{}", kind, card_id);
     if let Some(window) = app.get_webview_window(&label) {
         if kind == "detached-card" {
             enforce_detached_card_size(&window)?;
+            if let Some((x, y)) = position {
+                set_window_physical_position(&window, x, y)?;
+            }
         }
         window.set_focus().map_err(|error| error.to_string())?;
         return Ok(());
@@ -30,10 +45,28 @@ pub fn open_or_focus(app: &AppHandle, kind: &str, card_id: &str) -> Result<(), S
         .map_err(|error| error.to_string())?;
     if kind == "detached-card" {
         enforce_detached_card_size(&window)?;
+        if let Some((x, y)) = position {
+            set_window_physical_position(&window, x, y)?;
+        }
     }
     prepare_native_window(&window);
 
     Ok(())
+}
+
+pub fn move_detached_card(app: &AppHandle, card_id: &str, x: i32, y: i32) -> Result<(), String> {
+    let label = format!("detached-card-{card_id}");
+    let window = app
+        .get_webview_window(&label)
+        .ok_or_else(|| format!("window not found: {label}"))?;
+    enforce_detached_card_size(&window)?;
+    set_window_physical_position(&window, x, y)
+}
+
+fn set_window_physical_position(window: &WebviewWindow, x: i32, y: i32) -> Result<(), String> {
+    window
+        .set_position(Position::Physical(PhysicalPosition::new(x, y)))
+        .map_err(|error| error.to_string())
 }
 
 fn enforce_detached_card_size(window: &WebviewWindow) -> Result<(), String> {
