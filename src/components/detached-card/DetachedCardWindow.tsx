@@ -1,19 +1,53 @@
 import { ArrowLeft, PanelTopOpen, Pin } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNoteHelperStore } from '../../app/NoteHelperStore';
 import {
+  closeCurrentWindow,
+  emitDetachedCardDragMove,
+  emitDetachedCardDrop,
+  getCurrentWindowOuterPosition,
+  getCursorScreenPosition,
   markCardRecalled,
+  moveCurrentWindowTo,
+  onDetachedCardDockConfirm,
   openBoard,
   openConsole,
-  setAlwaysOnTop,
-  startDraggingCurrentWindow
+  setAlwaysOnTop
 } from '../../app/windowBridge';
 import { getCurrentStageText } from '../../domain/selectors';
+
+type DragState = {
+  pointerId: number;
+  offsetX: number;
+  offsetY: number;
+};
 
 export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
   const { state } = useNoteHelperStore();
   const [isPinned, setIsPinned] = useState(false);
+  const dragStateRef = useRef<DragState | null>(null);
   const card = state.cards.find((item) => item.id === cardId);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+
+    void onDetachedCardDockConfirm((payload) => {
+      if (payload.cardId === cardId) void closeCurrentWindow();
+    }).then((nextUnlisten) => {
+      if (disposed) {
+        nextUnlisten();
+        return;
+      }
+      unlisten = nextUnlisten;
+    });
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [cardId]);
+
   if (!card) return <main className="detached-card-stage">未找到卡片</main>;
 
   const currentStage = getCurrentStageText(state, cardId);
@@ -24,15 +58,97 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
     await setAlwaysOnTop(nextPinned);
   };
 
+  const releasePointerCapture = (element: HTMLElement, pointerId: number) => {
+    try {
+      element.releasePointerCapture?.(pointerId);
+    } catch {
+      // Pointer capture may already be gone after native window movement.
+    }
+  };
+
+  const startDrag = async (event: React.PointerEvent<HTMLElement>) => {
+    if (event.button !== 0 || (event.target as HTMLElement).closest('.console-card-actions button')) return;
+
+    const element = event.currentTarget;
+    const pointerId = event.pointerId;
+
+    try {
+      const [cursor, windowPosition] = await Promise.all([getCursorScreenPosition(), getCurrentWindowOuterPosition()]);
+      if (!cursor || !windowPosition) return;
+
+      dragStateRef.current = {
+        pointerId,
+        offsetX: cursor.x - windowPosition.x,
+        offsetY: cursor.y - windowPosition.y
+      };
+      element.setPointerCapture?.(pointerId);
+    } catch {
+      dragStateRef.current = null;
+    }
+  };
+
+  const moveDrag = async (event: React.PointerEvent<HTMLElement>) => {
+    const dragState = dragStateRef.current;
+    if (!dragState || dragState.pointerId !== event.pointerId) return;
+    const element = event.currentTarget;
+
+    try {
+      const cursor = await getCursorScreenPosition();
+      if (!cursor) return;
+
+      const moved = await moveCurrentWindowTo(cursor.x - dragState.offsetX, cursor.y - dragState.offsetY);
+      if (!moved) {
+        releasePointerCapture(element, dragState.pointerId);
+        dragStateRef.current = null;
+        return;
+      }
+
+      await emitDetachedCardDragMove({
+        cardId,
+        screenX: cursor.x,
+        screenY: cursor.y,
+        height: element.getBoundingClientRect().height
+      });
+    } catch {
+      return;
+    }
+  };
+
+  const finishDrag = async (event: React.PointerEvent<HTMLElement>) => {
+    const dragState = dragStateRef.current;
+    if (!dragState || dragState.pointerId !== event.pointerId) return;
+    const element = event.currentTarget;
+    const pointerId = event.pointerId;
+
+    releasePointerCapture(element, pointerId);
+    dragStateRef.current = null;
+
+    try {
+      const cursor = await getCursorScreenPosition();
+      if (!cursor) return;
+
+      await emitDetachedCardDrop({ cardId, screenX: cursor.x, screenY: cursor.y });
+    } catch {
+      return;
+    }
+  };
+
+  const cancelDrag = (event: React.PointerEvent<HTMLElement>) => {
+    const dragState = dragStateRef.current;
+    if (!dragState || dragState.pointerId !== event.pointerId) return;
+
+    releasePointerCapture(event.currentTarget, event.pointerId);
+    dragStateRef.current = null;
+  };
+
   return (
     <main className="detached-card-stage">
       <article
         className="console-card detached-card"
-        data-tauri-drag-region
-        onMouseDown={(event) => {
-          if (event.button !== 0 || (event.target as HTMLElement).closest('.console-card-actions button')) return;
-          void startDraggingCurrentWindow();
-        }}
+        onPointerDown={(event) => void startDrag(event)}
+        onPointerMove={(event) => void moveDrag(event)}
+        onPointerUp={(event) => void finishDrag(event)}
+        onPointerCancel={cancelDrag}
       >
         <span className={`status-dot status-${card.colorStatus}`} />
         <button className="console-card-text" type="button">

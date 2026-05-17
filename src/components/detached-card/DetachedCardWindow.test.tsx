@@ -1,59 +1,110 @@
-import { render, screen, within } from '@testing-library/react';
-import { describe, expect, test } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { NoteHelperStoreProvider } from '../../app/NoteHelperStore';
 import type { NoteHelperState } from '../../domain/types';
 import { DetachedCardWindow } from './DetachedCardWindow';
 
-describe('DetachedCardWindow', () => {
-  test('renders a detached console card without a floating-window shell', async () => {
-    localStorage.clear();
-    const state: NoteHelperState = {
-      cards: [
-        {
-          id: 'card_1',
-          title: '内部标题不显示',
-          goal: '完成产品公测发布',
-          status: 'active',
-          colorStatus: 'active',
-          sortOrder: 1000,
-          currentNodeId: 'node_1',
-          createdAt: '2026-05-15T00:00:00.000Z',
-          updatedAt: '2026-05-15T00:00:00.000Z',
-          sync: {
-            deviceId: null,
-            revision: 1,
-            updatedAt: '2026-05-15T00:00:00.000Z',
-            deletedAt: null
-          }
-        }
-      ],
-      nodes: [
-        {
-          id: 'node_1',
-          cardId: 'card_1',
-          text: '准备发布清单',
-          x: 120,
-          y: 120,
-          colorStatus: 'active',
-          createdAt: '2026-05-15T00:00:00.000Z',
-          updatedAt: '2026-05-15T00:00:00.000Z',
-          sync: {
-            deviceId: null,
-            revision: 1,
-            updatedAt: '2026-05-15T00:00:00.000Z',
-            deletedAt: null
-          }
-        }
-      ],
-      edges: []
-    };
-    localStorage.setItem('notehelper.state', JSON.stringify(state));
+const mocks = vi.hoisted(() => ({
+  closeCurrentWindow: vi.fn(),
+  emitDetachedCardDragMove: vi.fn(),
+  emitDetachedCardDrop: vi.fn(),
+  getCurrentWindowOuterPosition: vi.fn(),
+  getCursorScreenPosition: vi.fn(),
+  markCardRecalled: vi.fn(),
+  moveCurrentWindowTo: vi.fn(),
+  onDetachedCardDockConfirm: vi.fn(),
+  openBoard: vi.fn(),
+  openConsole: vi.fn(),
+  setAlwaysOnTop: vi.fn()
+}));
 
-    render(
-      <NoteHelperStoreProvider>
-        <DetachedCardWindow cardId="card_1" />
-      </NoteHelperStoreProvider>
-    );
+vi.mock('../../app/windowBridge', () => ({
+  closeCurrentWindow: mocks.closeCurrentWindow,
+  emitDetachedCardDragMove: mocks.emitDetachedCardDragMove,
+  emitDetachedCardDrop: mocks.emitDetachedCardDrop,
+  getCurrentWindowOuterPosition: mocks.getCurrentWindowOuterPosition,
+  getCursorScreenPosition: mocks.getCursorScreenPosition,
+  markCardRecalled: mocks.markCardRecalled,
+  moveCurrentWindowTo: mocks.moveCurrentWindowTo,
+  onDetachedCardDockConfirm: mocks.onDetachedCardDockConfirm,
+  openBoard: mocks.openBoard,
+  openConsole: mocks.openConsole,
+  setAlwaysOnTop: mocks.setAlwaysOnTop
+}));
+
+const stateFixture = (): NoteHelperState => ({
+  cards: [
+    {
+      id: 'card_1',
+      title: '内部标题不显示',
+      goal: '完成产品公测发布',
+      status: 'active',
+      colorStatus: 'active',
+      placement: 'detached',
+      sortOrder: 1000,
+      currentNodeId: 'node_1',
+      createdAt: '2026-05-15T00:00:00.000Z',
+      updatedAt: '2026-05-15T00:00:00.000Z',
+      sync: {
+        deviceId: null,
+        revision: 1,
+        updatedAt: '2026-05-15T00:00:00.000Z',
+        deletedAt: null
+      }
+    }
+  ],
+  nodes: [
+    {
+      id: 'node_1',
+      cardId: 'card_1',
+      text: '准备发布清单',
+      x: 120,
+      y: 120,
+      colorStatus: 'active',
+      createdAt: '2026-05-15T00:00:00.000Z',
+      updatedAt: '2026-05-15T00:00:00.000Z',
+      sync: {
+        deviceId: null,
+        revision: 1,
+        updatedAt: '2026-05-15T00:00:00.000Z',
+        deletedAt: null
+      }
+    }
+  ],
+  edges: []
+});
+
+const renderDetachedCard = async () => {
+  localStorage.clear();
+  localStorage.setItem('notehelper.state', JSON.stringify(stateFixture()));
+  render(
+    <NoteHelperStoreProvider>
+      <DetachedCardWindow cardId="card_1" />
+    </NoteHelperStoreProvider>
+  );
+  await screen.findByText('完成产品公测发布');
+  return document.querySelector('.detached-card') as HTMLElement;
+};
+
+const dispatchPointerEvent = (target: Element, type: string, options: { button?: number; pointerId: number }) => {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'button', { value: options.button ?? 0 });
+  Object.defineProperty(event, 'pointerId', { value: options.pointerId });
+  fireEvent(target, event);
+};
+
+describe('DetachedCardWindow', () => {
+  beforeEach(() => {
+    mocks.onDetachedCardDockConfirm.mockResolvedValue(vi.fn());
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    Object.values(mocks).forEach((mock) => mock.mockReset());
+  });
+
+  test('renders a detached console card without a floating-window shell', async () => {
+    await renderDetachedCard();
 
     expect(await screen.findByText('完成产品公测发布')).toBeInTheDocument();
     expect(screen.getByText('当前阶段：准备发布清单')).toBeInTheDocument();
@@ -71,5 +122,96 @@ describe('DetachedCardWindow', () => {
       '收回'
     ]);
     expect(document.querySelector('.pin-button')).not.toBeInTheDocument();
+  });
+
+  test('body drag moves the native window and emits drag and drop events', async () => {
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    mocks.getCursorScreenPosition
+      .mockResolvedValueOnce({ x: 110, y: 210 })
+      .mockResolvedValueOnce({ x: 140, y: 250 })
+      .mockResolvedValueOnce({ x: 150, y: 260 });
+    mocks.getCurrentWindowOuterPosition.mockResolvedValue({ x: 100, y: 200 });
+    mocks.moveCurrentWindowTo.mockResolvedValue(true);
+    const card = await renderDetachedCard();
+    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue({ height: 54 } as DOMRect);
+
+    dispatchPointerEvent(card, 'pointerdown', { button: 0, pointerId: 7 });
+    await waitFor(() => expect(mocks.getCurrentWindowOuterPosition).toHaveBeenCalledTimes(1));
+    dispatchPointerEvent(card, 'pointermove', { pointerId: 7 });
+    await waitFor(() => expect(mocks.moveCurrentWindowTo).toHaveBeenCalledWith(130, 240));
+    dispatchPointerEvent(card, 'pointerup', { pointerId: 7 });
+
+    expect(Element.prototype.setPointerCapture).toHaveBeenCalledWith(7);
+    await waitFor(() =>
+      expect(mocks.emitDetachedCardDragMove).toHaveBeenCalledWith({
+        cardId: 'card_1',
+        screenX: 140,
+        screenY: 250,
+        height: 54
+      })
+    );
+    await waitFor(() =>
+      expect(mocks.emitDetachedCardDrop).toHaveBeenCalledWith({ cardId: 'card_1', screenX: 150, screenY: 260 })
+    );
+    expect(Element.prototype.releasePointerCapture).toHaveBeenCalledWith(7);
+  });
+
+  test('action button pointerdown does not start dragging', async () => {
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    const card = await renderDetachedCard();
+
+    dispatchPointerEvent(screen.getByRole('button', { name: '置顶' }), 'pointerdown', { button: 0, pointerId: 8 });
+    dispatchPointerEvent(card, 'pointermove', { pointerId: 8 });
+
+    expect(mocks.getCursorScreenPosition).not.toHaveBeenCalled();
+    expect(mocks.getCurrentWindowOuterPosition).not.toHaveBeenCalled();
+    expect(mocks.moveCurrentWindowTo).not.toHaveBeenCalled();
+    expect(Element.prototype.setPointerCapture).not.toHaveBeenCalled();
+  });
+
+  test('failed native move cancels drag without emitting move or drop', async () => {
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    mocks.getCursorScreenPosition
+      .mockResolvedValueOnce({ x: 110, y: 210 })
+      .mockResolvedValueOnce({ x: 140, y: 250 })
+      .mockResolvedValueOnce({ x: 150, y: 260 });
+    mocks.getCurrentWindowOuterPosition.mockResolvedValue({ x: 100, y: 200 });
+    mocks.moveCurrentWindowTo.mockResolvedValue(false);
+    const card = await renderDetachedCard();
+
+    dispatchPointerEvent(card, 'pointerdown', { button: 0, pointerId: 9 });
+    await waitFor(() => expect(mocks.getCurrentWindowOuterPosition).toHaveBeenCalledTimes(1));
+    dispatchPointerEvent(card, 'pointermove', { pointerId: 9 });
+    await waitFor(() => expect(mocks.moveCurrentWindowTo).toHaveBeenCalledWith(130, 240));
+    dispatchPointerEvent(card, 'pointerup', { pointerId: 9 });
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(Element.prototype.releasePointerCapture).toHaveBeenCalledWith(9);
+    expect(mocks.emitDetachedCardDragMove).not.toHaveBeenCalled();
+    expect(mocks.emitDetachedCardDrop).not.toHaveBeenCalled();
+  });
+
+  test('dock confirm for the matching card closes the current window', async () => {
+    let dockConfirmHandler: ((payload: { cardId: string }) => void) | undefined;
+    mocks.onDetachedCardDockConfirm.mockImplementation(async (handler) => {
+      dockConfirmHandler = handler;
+      return vi.fn();
+    });
+    await renderDetachedCard();
+    await waitFor(() => expect(mocks.onDetachedCardDockConfirm).toHaveBeenCalled());
+
+    await act(async () => {
+      dockConfirmHandler?.({ cardId: 'card_1' });
+    });
+
+    expect(mocks.closeCurrentWindow).toHaveBeenCalledTimes(1);
   });
 });
