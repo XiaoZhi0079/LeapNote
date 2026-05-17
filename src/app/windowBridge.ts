@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { emit, listen } from '@tauri-apps/api/event';
+import { emitTo, listen } from '@tauri-apps/api/event';
 import { cursorPosition, getCurrentWindow, PhysicalPosition } from '@tauri-apps/api/window';
 
 const hasTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -8,8 +8,24 @@ const DETACHED_CARD_DRAG_MOVE_EVENT = 'notehelper:detached-card-drag-move';
 const DETACHED_CARD_DROP_EVENT = 'notehelper:detached-card-drop';
 const DETACHED_CARD_DOCK_CONFIRM_EVENT = 'notehelper:detached-card-dock-confirm';
 
-export type DetachedCardDragMovePayload = { cardId: string; screenX: number; screenY: number; height: number };
-export type DetachedCardDropPayload = { cardId: string; screenX: number; screenY: number };
+export type DetachedCardDragMovePayload = {
+  cardId: string;
+  screenX: number;
+  screenY: number;
+  left?: number;
+  top?: number;
+  width?: number;
+  height: number;
+};
+export type DetachedCardDropPayload = {
+  cardId: string;
+  screenX: number;
+  screenY: number;
+  left?: number;
+  top?: number;
+  width?: number;
+  height?: number;
+};
 export type DetachedCardDockConfirmPayload = { cardId: string };
 
 export const openDetachedCard = async (cardId: string): Promise<void> => {
@@ -123,21 +139,21 @@ export const moveCurrentWindowTo = async (x: number, y: number): Promise<boolean
 export const emitDetachedCardDragMove = async (payload: DetachedCardDragMovePayload): Promise<boolean> => {
   if (!hasTauri()) return false;
 
-  await emit(DETACHED_CARD_DRAG_MOVE_EVENT, payload);
+  await emitTo('main', DETACHED_CARD_DRAG_MOVE_EVENT, payload);
   return true;
 };
 
 export const emitDetachedCardDrop = async (payload: DetachedCardDropPayload): Promise<boolean> => {
   if (!hasTauri()) return false;
 
-  await emit(DETACHED_CARD_DROP_EVENT, payload);
+  await emitTo('main', DETACHED_CARD_DROP_EVENT, payload);
   return true;
 };
 
 export const emitDetachedCardDockConfirm = async (payload: DetachedCardDockConfirmPayload): Promise<boolean> => {
   if (!hasTauri()) return false;
 
-  await emit(DETACHED_CARD_DOCK_CONFIRM_EVENT, payload);
+  await emitTo(`detached-card-${payload.cardId}`, DETACHED_CARD_DOCK_CONFIRM_EVENT, payload);
   return true;
 };
 

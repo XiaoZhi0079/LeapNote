@@ -22,6 +22,16 @@ type DragState = {
   offsetY: number;
 };
 
+const getDraggedCardRect = (cursor: { x: number; y: number }, dragState: DragState, element: HTMLElement) => {
+  const bounds = element.getBoundingClientRect();
+  return {
+    left: cursor.x - dragState.offsetX,
+    top: cursor.y - dragState.offsetY,
+    width: bounds.width || 292,
+    height: bounds.height || 54
+  };
+};
+
 export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
   const { state, dockCardAtAction } = useNoteHelperStore();
   const [isPinned, setIsPinned] = useState(false);
@@ -103,11 +113,15 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
         return;
       }
 
+      const rect = getDraggedCardRect(cursor, dragState, element);
       await emitDetachedCardDragMove({
         cardId,
         screenX: cursor.x,
         screenY: cursor.y,
-        height: element.getBoundingClientRect().height
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height
       });
     } catch {
       return;
@@ -127,7 +141,16 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
       const cursor = await getCursorScreenPosition();
       if (!cursor) return;
 
-      await emitDetachedCardDrop({ cardId, screenX: cursor.x, screenY: cursor.y });
+      const rect = getDraggedCardRect(cursor, dragState, element);
+      await emitDetachedCardDrop({
+        cardId,
+        screenX: cursor.x,
+        screenY: cursor.y,
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height
+      });
     } catch {
       return;
     }

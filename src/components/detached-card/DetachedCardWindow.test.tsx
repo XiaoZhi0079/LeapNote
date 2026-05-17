@@ -149,11 +149,22 @@ describe('DetachedCardWindow', () => {
         cardId: 'card_1',
         screenX: 140,
         screenY: 250,
+        left: 130,
+        top: 240,
+        width: 292,
         height: 54
       })
     );
     await waitFor(() =>
-      expect(mocks.emitDetachedCardDrop).toHaveBeenCalledWith({ cardId: 'card_1', screenX: 150, screenY: 260 })
+      expect(mocks.emitDetachedCardDrop).toHaveBeenCalledWith({
+        cardId: 'card_1',
+        screenX: 150,
+        screenY: 260,
+        left: 140,
+        top: 250,
+        width: 292,
+        height: 54
+      })
     );
     expect(Element.prototype.releasePointerCapture).toHaveBeenCalledWith(7);
   });

@@ -35,18 +35,24 @@ pub fn open_or_focus_at(
 
     let title = if kind == "board" { "画板" } else { "卡片" };
     let url = WebviewUrl::App(format!("index.html?window={kind}&cardId={card_id}").into());
-    let window = WebviewWindowBuilder::new(app, label, url)
+    let mut builder = WebviewWindowBuilder::new(app, label, url)
         .title(title)
         .inner_size(if kind == "board" { 800.0 } else { DETACHED_CARD_WIDTH }, if kind == "board" { 600.0 } else { DETACHED_CARD_HEIGHT })
         .resizable(kind == "board")
         .decorations(false)
-        .transparent(true)
+        .transparent(true);
+    if kind == "detached-card" && position.is_some() {
+        builder = builder.visible(false);
+    }
+
+    let window = builder
         .build()
         .map_err(|error| error.to_string())?;
     if kind == "detached-card" {
         enforce_detached_card_size(&window)?;
         if let Some((x, y)) = position {
             set_window_physical_position(&window, x, y)?;
+            window.show().map_err(|error| error.to_string())?;
         }
     }
     prepare_native_window(&window);

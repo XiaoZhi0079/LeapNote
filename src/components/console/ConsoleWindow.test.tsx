@@ -85,7 +85,15 @@ const dispatchDetachedDragMove = async (payload: { cardId: string; screenX: numb
   });
 };
 
-const dispatchDetachedDrop = async (payload: { cardId: string; screenX: number; screenY: number }) => {
+const dispatchDetachedDrop = async (payload: {
+  cardId: string;
+  screenX: number;
+  screenY: number;
+  left?: number;
+  top?: number;
+  width?: number;
+  height?: number;
+}) => {
   await act(async () => {
     window.dispatchEvent(new CustomEvent('notehelper:test-detached-card-drop', { detail: payload }));
     await Promise.resolve();
@@ -380,6 +388,31 @@ describe('ConsoleWindow', () => {
 
     expect(await screen.findByText('直接松手拖回')).toBeInTheDocument();
     expect(document.querySelector('.dock-placeholder')).not.toBeInTheDocument();
+  });
+
+  test('docks a detached card when the card rectangle overlaps the list even if the cursor is outside', async () => {
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '矩形命中插槽卡', 'slot', 1000),
+        cardFixture('card_2', '矩形拖回卡片', 'detached', 2000)
+      ],
+      nodes: [],
+      edges: []
+    });
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+
+    await dispatchDetachedDrop({
+      cardId: 'card_2',
+      screenX: 0,
+      screenY: 90,
+      left: 20,
+      top: 126,
+      width: 292,
+      height: 54
+    });
+
+    expect(await screen.findByText('矩形拖回卡片')).toBeInTheDocument();
   });
 
   test('confirms docking after a successful screen-coordinate drop', async () => {

@@ -43,6 +43,14 @@ type DockDragState = {
   isOver: boolean;
 };
 
+type ScreenRect = {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  height: number;
+};
+
 export const ConsoleWindow = () => {
   const {
     state,
@@ -109,7 +117,7 @@ export const ConsoleWindow = () => {
       setDockDragState(nextState);
     };
 
-    const toScreenRect = (rect: DOMRect) => {
+    const toScreenRect = (rect: DOMRect): ScreenRect => {
       const physicalOrigin = windowPhysicalOriginRef.current;
       const scale = physicalOrigin ? window.devicePixelRatio : 1;
       const originX = physicalOrigin?.x ?? window.screenX;
@@ -122,6 +130,28 @@ export const ConsoleWindow = () => {
         height: rect.height * scale
       };
     };
+
+    const getPayloadRect = (
+      payload: DetachedCardDragMovePayload | DetachedCardDropPayload
+    ): ScreenRect => {
+      const height = payload.height ?? 54;
+      const width = payload.width ?? 292;
+      const left = payload.left ?? payload.screenX - DETACHED_CARD_DRAG_OFFSET_X;
+      const top = payload.top ?? payload.screenY - Math.round(height / 2);
+      return {
+        left,
+        right: left + width,
+        top,
+        bottom: top + height,
+        height
+      };
+    };
+
+    const intersects = (first: ScreenRect, second: ScreenRect) =>
+      first.left < second.right &&
+      first.right > second.left &&
+      first.top < second.bottom &&
+      first.bottom > second.top;
 
     const getFullInsertIndex = (visibleInsertIndex: number) => {
       const visibleCards = cardsRef.current;
@@ -154,6 +184,12 @@ export const ConsoleWindow = () => {
       return screenX >= rect.left && screenX <= rect.right && screenY >= rect.top && screenY <= rect.bottom;
     };
 
+    const isPayloadOverCardList = (payload: DetachedCardDragMovePayload | DetachedCardDropPayload) => {
+      const list = cardListRef.current;
+      if (!list) return false;
+      return isInsideCardList(payload.screenX, payload.screenY) || intersects(getPayloadRect(payload), toScreenRect(list.getBoundingClientRect()));
+    };
+
     const getInsertIndex = (screenY: number) => {
       const list = cardListRef.current;
       if (!list) return 0;
@@ -167,17 +203,18 @@ export const ConsoleWindow = () => {
 
     const handleDragMove = async (payload: DetachedCardDragMovePayload) => {
       await refreshWindowPhysicalOrigin();
-      if (!isInsideCardList(payload.screenX, payload.screenY)) {
+      if (!isPayloadOverCardList(payload)) {
         setNextDockDragState(null);
         return;
       }
 
-      const insertIndex = getInsertIndex(payload.screenY);
+      const payloadRect = getPayloadRect(payload);
+      const insertIndex = getInsertIndex(payloadRect.top + payloadRect.height / 2);
       setNextDockDragState({
         cardId: payload.cardId,
         insertIndex,
         fullInsertIndex: getFullInsertIndex(insertIndex),
-        placeholderHeight: payload.height,
+        placeholderHeight: payloadRect.height,
         isOver: true
       });
     };
@@ -186,7 +223,7 @@ export const ConsoleWindow = () => {
       await refreshWindowPhysicalOrigin();
       const currentDockState = dockDragStateRef.current;
       const droppedCard = state.cards.find((card) => card.id === payload.cardId);
-      const isOverList = isInsideCardList(payload.screenX, payload.screenY);
+      const isOverList = isPayloadOverCardList(payload);
       if (
         !droppedCard ||
         droppedCard.sync.deletedAt !== null ||
@@ -196,7 +233,11 @@ export const ConsoleWindow = () => {
         return;
       }
 
-      const insertIndex = currentDockState?.cardId === payload.cardId ? currentDockState.insertIndex : getInsertIndex(payload.screenY);
+      const payloadRect = getPayloadRect(payload);
+      const insertIndex =
+        currentDockState?.cardId === payload.cardId
+          ? currentDockState.insertIndex
+          : getInsertIndex(payloadRect.top + payloadRect.height / 2);
       const fullInsertIndex =
         currentDockState?.cardId === payload.cardId ? currentDockState.fullInsertIndex : getFullInsertIndex(insertIndex);
       dockCardAtAction(payload.cardId, fullInsertIndex);
