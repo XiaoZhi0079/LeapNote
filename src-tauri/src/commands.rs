@@ -26,6 +26,11 @@ pub async fn move_card_window(
 }
 
 #[tauri::command]
+pub async fn close_card_window(app: tauri::AppHandle, card_id: String) -> Result<(), String> {
+    windows::close_detached_card(&app, &card_id)
+}
+
+#[tauri::command]
 pub async fn open_board_window(app: tauri::AppHandle, card_id: String) -> Result<(), String> {
     windows::open_or_focus(&app, "board", &card_id)
 }

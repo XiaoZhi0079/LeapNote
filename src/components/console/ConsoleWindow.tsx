@@ -2,9 +2,11 @@ import { ArrowLeft, PanelTopOpen, Plus, RotateCcw, Search, Trash2 } from 'lucide
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useNoteHelperStore } from '../../app/NoteHelperStore';
 import {
+  closeDetachedCard,
   emitDetachedCardDockConfirm,
   getCurrentWindowOuterPosition,
   getCursorScreenPosition,
+  moveDetachedCardTo,
   onDetachedCardDragMove,
   onDetachedCardDrop,
   openBoard,
@@ -37,6 +39,7 @@ type CardDragState = {
   cardWidth: number;
   cardHeight: number;
   isPastThreshold: boolean;
+  detachedWindowPhase: 'none' | 'opening' | 'open';
 };
 
 type DockDragState = {
@@ -87,6 +90,7 @@ export const ConsoleWindow = () => {
   const dragStateRef = useRef<CardDragState | null>(null);
   const dockDragStateRef = useRef<DockDragState | null>(null);
   const windowPhysicalOriginRef = useRef<{ x: number; y: number } | null>(null);
+  const committedDetachedDragCardIdsRef = useRef<Set<string>>(new Set());
   const skipNextCardClickRef = useRef(false);
   const editingCard = state.cards.find((card) => card.id === editingCardId);
   const slotCards = useMemo(() => getSlotCardsInOrder(state), [state]);
@@ -345,7 +349,8 @@ export const ConsoleWindow = () => {
       pointerOffsetY: event.clientY - rect.top,
       cardWidth: rect.width || DETACHED_CARD_WIDTH,
       cardHeight: rect.height || DETACHED_CARD_HEIGHT,
-      isPastThreshold: false
+      isPastThreshold: false,
+      detachedWindowPhase: 'none'
     };
     dragStateRef.current = nextDragState;
     setDragState(nextDragState);
@@ -375,17 +380,70 @@ export const ConsoleWindow = () => {
     return event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
   };
 
+  const isPointerInsideConsoleViewport = (event: React.PointerEvent<HTMLElement>) =>
+    event.clientX >= 0 &&
+    event.clientX <= window.innerWidth &&
+    event.clientY >= 0 &&
+    event.clientY <= window.innerHeight;
+
+  const moveDetachedWindowForDrag = async (drag: CardDragState) => {
+    const position = await getDetachedWindowPosition(drag);
+    if (position) void moveDetachedCardTo(drag.cardId, position.x, position.y);
+  };
+
+  const closeDetachedWindowForDrag = (drag: CardDragState) => {
+    void closeDetachedCard(drag.cardId);
+  };
+
+  const openDetachedWindowForDrag = async (drag: CardDragState) => {
+    const position = await getDetachedWindowPosition(drag);
+    if (!position) return;
+    await openDetachedCardAt(drag.cardId, position.x, position.y);
+    const current = dragStateRef.current;
+    if (committedDetachedDragCardIdsRef.current.delete(drag.cardId)) {
+      return;
+    }
+    if (
+      !current ||
+      current.pointerId !== drag.pointerId ||
+      current.cardId !== drag.cardId ||
+      current.detachedWindowPhase !== 'opening'
+    ) {
+      void closeDetachedCard(drag.cardId);
+      return;
+    }
+    const nextDragState: CardDragState = {
+      ...current,
+      detachedWindowPhase: 'open'
+    };
+    dragStateRef.current = nextDragState;
+    setDragState(nextDragState);
+  };
+
   const moveCardDrag = (event: React.PointerEvent<HTMLElement>) => {
     const current = dragStateRef.current;
     if (!current || current.pointerId !== event.pointerId) return;
     const distance = Math.hypot(event.clientX - current.startX, event.clientY - current.startY);
     const isPastThreshold = distance > CARD_DRAG_THRESHOLD;
-    const nextDragState = {
+    let nextDragState: CardDragState = {
       ...current,
       x: event.clientX,
       y: event.clientY,
       isPastThreshold
     };
+
+    if (isPastThreshold && !isPointerInsideConsoleViewport(event)) {
+      if (current.detachedWindowPhase === 'none') {
+        nextDragState = { ...nextDragState, detachedWindowPhase: 'opening' };
+        void openDetachedWindowForDrag(nextDragState);
+      } else if (current.detachedWindowPhase === 'open') {
+        void moveDetachedWindowForDrag(nextDragState);
+      }
+    } else if (current.detachedWindowPhase !== 'none') {
+      closeDetachedWindowForDrag(nextDragState);
+      nextDragState = { ...nextDragState, detachedWindowPhase: 'none' };
+    }
+
     dragStateRef.current = nextDragState;
     setDragState(nextDragState);
 
@@ -405,11 +463,20 @@ export const ConsoleWindow = () => {
     setOutboundPlaceholder(null);
     if (completedDrag.isPastThreshold && !isPointerInsideCardList(event)) {
       skipNextCardClickRef.current = true;
+      committedDetachedDragCardIdsRef.current.add(completedDrag.cardId);
       detachCardAction(completedDrag.cardId);
-      void getDetachedWindowPosition(completedDrag).then((position) => {
-        if (position) void openDetachedCardAt(completedDrag.cardId, position.x, position.y);
-        else void openDetachedCard(completedDrag.cardId);
-      });
+      if (completedDrag.detachedWindowPhase === 'open') {
+        committedDetachedDragCardIdsRef.current.delete(completedDrag.cardId);
+        void moveDetachedWindowForDrag(completedDrag);
+      } else if (completedDrag.detachedWindowPhase === 'none') {
+        committedDetachedDragCardIdsRef.current.delete(completedDrag.cardId);
+        void getDetachedWindowPosition(completedDrag).then((position) => {
+          if (position) void openDetachedCardAt(completedDrag.cardId, position.x, position.y);
+          else void openDetachedCard(completedDrag.cardId);
+        });
+      }
+    } else if (completedDrag.detachedWindowPhase !== 'none') {
+      closeDetachedWindowForDrag(completedDrag);
     }
   };
 
@@ -420,6 +487,9 @@ export const ConsoleWindow = () => {
     dragStateRef.current = null;
     setDragState(null);
     setOutboundPlaceholder(null);
+    if (cancelledDrag.detachedWindowPhase !== 'none') {
+      closeDetachedWindowForDrag(cancelledDrag);
+    }
   };
 
   const openCardFromClick = (cardId: string) => {

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import {
+  closeDetachedCard,
   emitDetachedCardDragMove,
   emitDetachedCardDockConfirm,
   emitDetachedCardDrop,
@@ -40,6 +41,10 @@ describe('windowBridge browser fallback', () => {
 
   test('does not move the current window when Tauri is unavailable', async () => {
     await expect(moveCurrentWindowTo(10, 20)).resolves.toBe(false);
+  });
+
+  test('does not close detached cards when Tauri is unavailable', async () => {
+    await expect(closeDetachedCard('card_1')).resolves.toBe(false);
   });
 
   test('does not read screen positions when Tauri is unavailable', async () => {

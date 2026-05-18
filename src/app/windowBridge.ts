@@ -58,6 +58,13 @@ export const moveDetachedCardTo = async (cardId: string, x: number, y: number): 
   return true;
 };
 
+export const closeDetachedCard = async (cardId: string): Promise<boolean> => {
+  if (!hasTauri()) return false;
+
+  await invoke('close_card_window', { cardId });
+  return true;
+};
+
 export const openBoard = async (cardId: string): Promise<void> => {
   if (hasTauri()) {
     await invoke('open_board_window', { cardId });

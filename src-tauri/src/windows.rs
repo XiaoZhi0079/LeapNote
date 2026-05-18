@@ -69,6 +69,14 @@ pub fn move_detached_card(app: &AppHandle, card_id: &str, x: i32, y: i32) -> Res
     set_window_physical_position(&window, x, y)
 }
 
+pub fn close_detached_card(app: &AppHandle, card_id: &str) -> Result<(), String> {
+    let label = format!("detached-card-{card_id}");
+    if let Some(window) = app.get_webview_window(&label) {
+        window.close().map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 fn set_window_physical_position(window: &WebviewWindow, x: i32, y: i32) -> Result<(), String> {
     window
         .set_position(Position::Physical(PhysicalPosition::new(x, y)))
