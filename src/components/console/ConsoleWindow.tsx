@@ -361,6 +361,14 @@ export const ConsoleWindow = () => {
     });
   };
 
+  const prepareCardWindowFromElement = (cardId: string, element: HTMLElement) => {
+    const rect = element.getBoundingClientRect();
+    const scale = windowPhysicalOriginRef.current ? window.devicePixelRatio : 1;
+    const originX = windowPhysicalOriginRef.current?.x ?? window.screenX;
+    const originY = windowPhysicalOriginRef.current?.y ?? window.screenY;
+    void prepareDetachedCard(cardId, originX + rect.left * scale, originY + rect.top * scale);
+  };
+
   const getDetachedWindowPosition = async (drag: CardDragState) => {
     const cursor = await getCursorScreenPosition();
     if (!cursor) {
@@ -642,6 +650,7 @@ export const ConsoleWindow = () => {
                     className={`console-card ${index === 0 ? 'is-selected' : ''} ${
                       dragState?.cardId === card.id ? 'is-dragging-origin' : ''
                     } ${recalledCardId === card.id ? 'is-recalled' : ''}`}
+                    onPointerEnter={(event) => prepareCardWindowFromElement(card.id, event.currentTarget)}
                     onPointerDown={(event) => startCardDrag(card, index, currentStage, event)}
                     onPointerMove={moveCardDrag}
                     onPointerUp={finishCardDrag}
@@ -677,7 +686,7 @@ export const ConsoleWindow = () => {
           </div>
         )}
 
-        {dragState && (
+        {dragState && dragState.detachedWindowPhase !== 'open' && (
           <div
             className={`console-card drag-card-ghost ${dragState.isPastThreshold ? 'is-detached' : ''}`}
             style={{

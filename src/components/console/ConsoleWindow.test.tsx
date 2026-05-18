@@ -224,11 +224,36 @@ describe('ConsoleWindow', () => {
     fireEvent.pointerMove(dragTarget, { pointerId: 4, clientX: 70, clientY: 22 });
 
     await waitFor(() => expect(showDetachedCardAt).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument());
     expect(screen.getByRole('button', { name: /拖出后可见/ })).toBeInTheDocument();
 
     fireEvent.pointerMove(dragTarget, { pointerId: 4, clientX: 85, clientY: 28 });
 
     await waitFor(() => expect(moveDetachedCardTo).toHaveBeenCalledTimes(1));
+  });
+
+  test('prepares a hidden floating card before dragging starts on hover', async () => {
+    localStorage.clear();
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(prepareDetachedCard).mockClear();
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    render(
+      <NoteHelperStoreProvider>
+        <ConsoleWindow />
+      </NoteHelperStoreProvider>
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
+    await userEvent.type(screen.getByLabelText('目标'), '悬停预热');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    const card = screen.getByRole('button', { name: /悬停预热/ });
+    const dragTarget = card.closest('article') as HTMLElement;
+    fireEvent.pointerEnter(dragTarget, { pointerId: 6, clientX: 20, clientY: 20 });
+
+    await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
   });
 
   test('closes a temporary floating card when dragged back into the console and cancelled', async () => {
