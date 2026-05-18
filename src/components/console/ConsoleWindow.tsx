@@ -1,4 +1,4 @@
-import { ArrowLeft, PanelTopOpen, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { ArrowLeft, Palette, PanelTopOpen, Pencil, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useNoteHelperStore } from '../../app/NoteHelperStore';
 import {
@@ -19,17 +19,24 @@ import {
 } from '../../app/windowBridge';
 import { searchCards } from '../../domain/mutations';
 import { getCurrentStageText, getSlotCardsInOrder } from '../../domain/selectors';
+import type { ColorStatus } from '../../domain/types';
 import { WindowShell } from '../shared/WindowShell';
 
 const CARD_DRAG_THRESHOLD = 48;
 const DETACHED_CARD_WIDTH = 292;
 const DETACHED_CARD_HEIGHT = 54;
+const CARD_COLOR_ORDER: ColorStatus[] = ['active', 'pending', 'done', 'blocked', 'default'];
+
+const getNextCardColor = (colorStatus: ColorStatus): ColorStatus => {
+  const currentIndex = CARD_COLOR_ORDER.indexOf(colorStatus);
+  return CARD_COLOR_ORDER[(currentIndex + 1) % CARD_COLOR_ORDER.length] ?? 'active';
+};
 
 type CardDragState = {
   cardId: string;
   goal: string;
   currentStage: string;
-  colorStatus: string;
+  colorStatus: ColorStatus;
   slotIndex: number;
   startX: number;
   startY: number;
@@ -582,6 +589,10 @@ export const ConsoleWindow = () => {
     startEditing(cardId);
   };
 
+  const cycleCardColor = (card: (typeof cards)[number]) => {
+    updateCardAction(card.id, card.title, card.goal, getNextCardColor(card.colorStatus));
+  };
+
   return (
     <WindowShell title="NoteHelper" className="console-window">
       <main className="console-body">
@@ -721,7 +732,7 @@ export const ConsoleWindow = () => {
                     <div className="dock-placeholder" style={{ height: dockDragState.placeholderHeight }} />
                   )}
                   <article
-                    className={`console-card ${index === 0 ? 'is-selected' : ''} ${
+                    className={`console-card card-color-${card.colorStatus} ${
                       dragState?.cardId === card.id ? 'is-dragging-origin' : ''
                     } ${recalledCardId === card.id ? 'is-recalled' : ''}`}
                     onPointerEnter={(event) => prepareCardWindowFromElement(card.id, event.currentTarget)}
@@ -729,6 +740,11 @@ export const ConsoleWindow = () => {
                     onPointerMove={moveCardDrag}
                     onPointerUp={finishCardDrag}
                     onPointerCancel={cancelCardDrag}
+                    onDoubleClick={(event) => {
+                      if ((event.target as HTMLElement).closest('.console-card-actions')) return;
+                      event.preventDefault();
+                      editCardFromDoubleClick(card.id);
+                    }}
                   >
                     <span className={`status-dot status-${card.colorStatus}`} />
                     <button
@@ -747,6 +763,12 @@ export const ConsoleWindow = () => {
                       <span>当前阶段：{currentStage}</span>
                     </button>
                     <div className="console-card-actions">
+                      <button aria-label="修改目标" type="button" onClick={() => editCardFromDoubleClick(card.id)}>
+                        <Pencil size={15} />
+                      </button>
+                      <button aria-label="切换卡片颜色" type="button" onClick={() => cycleCardColor(card)}>
+                        <Palette size={15} />
+                      </button>
                       <button aria-label="打开画板" type="button" onClick={() => void openBoard(card.id)}>
                         <PanelTopOpen size={16} />
                       </button>

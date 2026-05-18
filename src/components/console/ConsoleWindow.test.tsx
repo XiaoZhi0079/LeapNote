@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { NoteHelperStoreProvider } from '../../app/NoteHelperStore';
@@ -406,6 +406,57 @@ describe('ConsoleWindow', () => {
 
     expect(await screen.findByText('修改后的目标')).toBeInTheDocument();
     expect(screen.queryByText('初始目标')).not.toBeInTheDocument();
+  });
+
+  test('edits a card goal from the edit icon', async () => {
+    localStorage.clear();
+    render(
+      <NoteHelperStoreProvider>
+        <ConsoleWindow />
+      </NoteHelperStoreProvider>
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
+    await userEvent.type(screen.getByLabelText('目标'), '图标修改目标');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await userEvent.click(screen.getByRole('button', { name: '修改目标' }));
+
+    expect(screen.getByLabelText('目标')).toHaveValue('图标修改目标');
+  });
+
+  test('keeps console cards neutral until hover instead of selecting the first card', async () => {
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '默认中性色一', 'slot', 1000),
+        cardFixture('card_2', '默认中性色二', 'slot', 2000)
+      ],
+      nodes: [],
+      edges: []
+    });
+
+    const cards = Array.from(document.querySelectorAll('.console-card'));
+    expect(cards).toHaveLength(2);
+    cards.forEach((card) => expect(card).not.toHaveClass('is-selected'));
+  });
+
+  test('cycles a single card color independently from the card actions', async () => {
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '单独变色一', 'slot', 1000),
+        cardFixture('card_2', '单独变色二', 'slot', 2000)
+      ],
+      nodes: [],
+      edges: []
+    });
+
+    const firstCard = screen.getByRole('button', { name: /单独变色一/ }).closest('article') as HTMLElement;
+    const secondCard = screen.getByRole('button', { name: /单独变色二/ }).closest('article') as HTMLElement;
+
+    await userEvent.click(within(firstCard).getByRole('button', { name: '切换卡片颜色' }));
+
+    await waitFor(() => expect(firstCard).toHaveClass('card-color-pending'));
+    expect(secondCard).toHaveClass('card-color-active');
   });
 
   test('keeps a threshold-crossed drag in the dock when pointer dragging is cancelled before drop', async () => {

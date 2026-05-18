@@ -165,7 +165,8 @@
   height: 54px;
   min-height: 54px;
   padding: 9px 10px;
-  border: 1px solid transparent;
+  background: rgba(214, 225, 224, 0.68);
+  border: 1px solid rgba(125, 143, 150, 0.12);
   border-radius: 12px;
   cursor: grab;
   touch-action: none;
@@ -176,10 +177,34 @@
     opacity 170ms ease;
 }
 
-.console-card.is-selected,
+.console-card.card-color-active {
+  background: rgba(207, 228, 225, 0.72);
+  border-color: rgba(20, 184, 166, 0.16);
+}
+
+.console-card.card-color-pending {
+  background: rgba(238, 226, 195, 0.72);
+  border-color: rgba(245, 158, 11, 0.18);
+}
+
+.console-card.card-color-done {
+  background: rgba(207, 232, 220, 0.72);
+  border-color: rgba(52, 211, 153, 0.18);
+}
+
+.console-card.card-color-blocked {
+  background: rgba(235, 211, 211, 0.72);
+  border-color: rgba(239, 68, 68, 0.18);
+}
+
+.console-card.card-color-default {
+  background: rgba(214, 225, 224, 0.68);
+  border-color: rgba(125, 143, 150, 0.12);
+}
+
 .console-card:hover {
-  background: rgba(189, 211, 210, 0.82);
-  border-color: rgba(15, 159, 147, 0.22);
+  background: rgba(153, 182, 181, 0.88);
+  border-color: rgba(15, 159, 147, 0.28);
 }
 
 .console-card.is-dragging-origin {
@@ -235,7 +260,6 @@
     transform 150ms ease;
 }
 
-.console-card.is-selected .console-card-actions,
 .console-card:hover .console-card-actions {
   opacity: 1;
   transform: translateX(0);
