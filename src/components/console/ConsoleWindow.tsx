@@ -94,6 +94,7 @@ export const ConsoleWindow = () => {
   const windowPhysicalOriginRef = useRef<{ x: number; y: number } | null>(null);
   const committedDetachedDragCardIdsRef = useRef<Set<string>>(new Set());
   const skipNextCardClickRef = useRef(false);
+  const pendingCardOpenTimerRef = useRef<number | null>(null);
   const editingCard = state.cards.find((card) => card.id === editingCardId);
   const slotCards = useMemo(() => getSlotCardsInOrder(state), [state]);
   const cards = useMemo(() => {
@@ -108,6 +109,15 @@ export const ConsoleWindow = () => {
     slotCardsRef.current = slotCards;
     cardsRef.current = cards;
   }, [cards, slotCards]);
+
+  useEffect(
+    () => () => {
+      if (pendingCardOpenTimerRef.current !== null) {
+        window.clearTimeout(pendingCardOpenTimerRef.current);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     const handleRecall = () => {
@@ -316,7 +326,8 @@ export const ConsoleWindow = () => {
 
   const saveEditing = () => {
     if (!editingCardId) return;
-    updateCardAction(editingCardId, draftGoal.trim() || '未命名目标', draftGoal.trim());
+    const goal = draftGoal.trim() || '未命名目标';
+    updateCardAction(editingCardId, goal, goal);
     setEditingCardId(null);
     setDraftGoal('');
   };
@@ -546,13 +557,29 @@ export const ConsoleWindow = () => {
     }
   };
 
+  const clearPendingCardOpen = () => {
+    if (pendingCardOpenTimerRef.current === null) return;
+    window.clearTimeout(pendingCardOpenTimerRef.current);
+    pendingCardOpenTimerRef.current = null;
+  };
+
   const openCardFromClick = (cardId: string) => {
     if (skipNextCardClickRef.current) {
       skipNextCardClickRef.current = false;
       return;
     }
-    detachCardAction(cardId);
-    void openDetachedCard(cardId);
+    clearPendingCardOpen();
+    pendingCardOpenTimerRef.current = window.setTimeout(() => {
+      pendingCardOpenTimerRef.current = null;
+      detachCardAction(cardId);
+      void openDetachedCard(cardId);
+    }, 180);
+  };
+
+  const editCardFromDoubleClick = (cardId: string) => {
+    clearPendingCardOpen();
+    skipNextCardClickRef.current = false;
+    startEditing(cardId);
   };
 
   return (
@@ -707,7 +734,14 @@ export const ConsoleWindow = () => {
                     <button
                       className="console-card-text"
                       type="button"
-                      onClick={() => openCardFromClick(card.id)}
+                      onClick={(event) => {
+                        if (event.detail > 1) return;
+                        openCardFromClick(card.id);
+                      }}
+                      onDoubleClick={(event) => {
+                        event.preventDefault();
+                        editCardFromDoubleClick(card.id);
+                      }}
                     >
                       <strong>{card.goal}</strong>
                       <span>当前阶段：{currentStage}</span>

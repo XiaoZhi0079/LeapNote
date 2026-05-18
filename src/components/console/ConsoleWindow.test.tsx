@@ -379,7 +379,33 @@ describe('ConsoleWindow', () => {
 
     await userEvent.click(card);
 
-    expect(open).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+  });
+
+  test('edits a card goal by double clicking the goal text without opening a detached card', async () => {
+    localStorage.clear();
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    render(
+      <NoteHelperStoreProvider>
+        <ConsoleWindow />
+      </NoteHelperStoreProvider>
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
+    await userEvent.type(screen.getByLabelText('目标'), '初始目标');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await userEvent.dblClick(screen.getByRole('button', { name: /初始目标/ }));
+
+    expect(open).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('目标')).toHaveValue('初始目标');
+
+    await userEvent.clear(screen.getByLabelText('目标'));
+    await userEvent.type(screen.getByLabelText('目标'), '修改后的目标');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    expect(await screen.findByText('修改后的目标')).toBeInTheDocument();
+    expect(screen.queryByText('初始目标')).not.toBeInTheDocument();
   });
 
   test('keeps a threshold-crossed drag in the dock when pointer dragging is cancelled before drop', async () => {
