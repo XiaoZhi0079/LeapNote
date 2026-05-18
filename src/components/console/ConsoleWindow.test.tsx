@@ -256,6 +256,71 @@ describe('ConsoleWindow', () => {
     await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
   });
 
+  test('reorders slot cards when a console card is dropped inside the card list', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '卡片一', 'slot', 1000),
+        cardFixture('card_2', '卡片二', 'slot', 2000)
+      ],
+      nodes: [],
+      edges: []
+    });
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [
+      { top: 120, bottom: 174, height: 54 },
+      { top: 180, bottom: 234, height: 54 }
+    ]);
+
+    const firstCard = screen.getByRole('button', { name: /卡片一/ }).closest('article') as HTMLElement;
+    fireEvent.pointerDown(firstCard, { button: 0, pointerId: 7, clientX: 20, clientY: 140 });
+    vi.mocked(showDetachedCardAt).mockClear();
+    fireEvent.pointerMove(firstCard, { pointerId: 7, clientX: 24, clientY: 230 });
+    expect(showDetachedCardAt).not.toHaveBeenCalled();
+    fireEvent.pointerUp(firstCard, { pointerId: 7, clientX: 24, clientY: 230 });
+
+    await waitFor(() => {
+      expect(Array.from(list.querySelectorAll('.console-card-text')).map((button) => button.textContent)).toEqual([
+        expect.stringContaining('卡片二'),
+        expect.stringContaining('卡片一')
+      ]);
+    });
+  });
+
+  test('moves the outbound placeholder to the internal reorder target instead of leaving an empty original slot', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '原上方卡片', 'slot', 1000),
+        cardFixture('card_2', '原下方卡片', 'slot', 2000)
+      ],
+      nodes: [],
+      edges: []
+    });
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [
+      { top: 120, bottom: 174, height: 54 },
+      { top: 180, bottom: 234, height: 54 }
+    ]);
+
+    const firstCard = screen.getByRole('button', { name: /原上方卡片/ }).closest('article') as HTMLElement;
+    fireEvent.pointerDown(firstCard, { button: 0, pointerId: 8, clientX: 20, clientY: 140 });
+    fireEvent.pointerMove(firstCard, { pointerId: 8, clientX: 24, clientY: 230 });
+
+    await waitFor(() => expect(document.querySelector('.outbound-placeholder')).toBeInTheDocument());
+    expect(Array.from(list.children).map((child) => child.className)).toEqual([
+      expect.stringContaining('console-card'),
+      expect.stringContaining('console-card'),
+      expect.stringContaining('dock-placeholder outbound-placeholder')
+    ]);
+  });
+
   test('closes a temporary floating card when dragged back into the console and cancelled', async () => {
     localStorage.clear();
     vi.spyOn(window, 'open').mockReturnValue(null);

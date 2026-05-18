@@ -393,6 +393,42 @@ export const ConsoleWindow = () => {
     return event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
   };
 
+  const getVisibleInsertIndexFromClientY = (clientY: number, draggedCardId: string) => {
+    const list = cardListRef.current;
+    if (!list) return 0;
+    const cardElements = Array.from(list.querySelectorAll<HTMLElement>('.console-card')).filter(
+      (cardElement) => !cardElement.classList.contains('drag-card-ghost') && !cardElement.classList.contains('is-dragging-origin')
+    );
+    const nextIndex = cardElements.findIndex((cardElement) => {
+      const rect = cardElement.getBoundingClientRect();
+      return clientY < rect.top + rect.height / 2;
+    });
+    if (nextIndex !== -1) return nextIndex;
+    return cardsRef.current.filter((card) => card.id !== draggedCardId).length;
+  };
+
+  const getFullInsertIndexForVisibleIndex = (visibleInsertIndex: number, draggedCardId: string) => {
+    const visibleCards = cardsRef.current.filter((card) => card.id !== draggedCardId);
+    const fullSlotCards = slotCardsRef.current.filter((card) => card.id !== draggedCardId);
+    if (visibleCards.length === 0) return fullSlotCards.length;
+    if (visibleInsertIndex <= 0) {
+      const firstVisibleFullIndex = fullSlotCards.findIndex((card) => card.id === visibleCards[0].id);
+      return firstVisibleFullIndex === -1 ? 0 : firstVisibleFullIndex;
+    }
+    if (visibleInsertIndex >= visibleCards.length) {
+      const lastVisibleFullIndex = fullSlotCards.findIndex(
+        (card) => card.id === visibleCards[visibleCards.length - 1].id
+      );
+      return lastVisibleFullIndex === -1 ? fullSlotCards.length : lastVisibleFullIndex + 1;
+    }
+
+    const nextVisibleFullIndex = fullSlotCards.findIndex((card) => card.id === visibleCards[visibleInsertIndex].id);
+    return nextVisibleFullIndex === -1 ? fullSlotCards.length : nextVisibleFullIndex;
+  };
+
+  const getOutboundPlaceholderIndex = (visibleInsertIndex: number, drag: CardDragState) =>
+    visibleInsertIndex >= drag.slotIndex ? visibleInsertIndex + 1 : visibleInsertIndex;
+
   const moveDetachedWindowForDrag = async (drag: CardDragState) => {
     const position = await getDetachedWindowPosition(drag);
     if (position) void moveDetachedCardTo(drag.cardId, position.x, position.y);
@@ -438,8 +474,9 @@ export const ConsoleWindow = () => {
       y: event.clientY,
       isPastThreshold
     };
+    const isInsideCardList = isPointerInsideCardList(event);
 
-    if (isPastThreshold) {
+    if (isPastThreshold && !isInsideCardList) {
       if (current.detachedWindowPhase === 'none') {
         nextDragState = { ...nextDragState, detachedWindowPhase: 'opening' };
         void openDetachedWindowForDrag(nextDragState);
@@ -454,8 +491,13 @@ export const ConsoleWindow = () => {
     dragStateRef.current = nextDragState;
     setDragState(nextDragState);
 
-    if (isPastThreshold && !current.isPastThreshold) {
-      setOutboundPlaceholder({ cardId: current.cardId, insertIndex: current.slotIndex, height: current.cardHeight });
+    if (isPastThreshold) {
+      const insertIndex = getVisibleInsertIndexFromClientY(event.clientY, current.cardId);
+      setOutboundPlaceholder({
+        cardId: current.cardId,
+        insertIndex: getOutboundPlaceholderIndex(insertIndex, current),
+        height: current.cardHeight
+      });
     } else if (!isPastThreshold && current.isPastThreshold) {
       setOutboundPlaceholder(null);
     }
@@ -468,7 +510,12 @@ export const ConsoleWindow = () => {
     dragStateRef.current = null;
     setDragState(null);
     setOutboundPlaceholder(null);
-    if (completedDrag.isPastThreshold && !isPointerInsideCardList(event)) {
+    const isInsideCardList = isPointerInsideCardList(event);
+    if (completedDrag.isPastThreshold && isInsideCardList) {
+      const insertIndex = getVisibleInsertIndexFromClientY(event.clientY, completedDrag.cardId);
+      dockCardAtAction(completedDrag.cardId, getFullInsertIndexForVisibleIndex(insertIndex, completedDrag.cardId));
+      closeDetachedWindowForDrag(completedDrag);
+    } else if (completedDrag.isPastThreshold && !isInsideCardList) {
       skipNextCardClickRef.current = true;
       committedDetachedDragCardIdsRef.current.add(completedDrag.cardId);
       detachCardAction(completedDrag.cardId);
