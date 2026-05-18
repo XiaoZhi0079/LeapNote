@@ -380,17 +380,6 @@ export const ConsoleWindow = () => {
     return event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
   };
 
-  const isDragCardFullyInsideConsoleViewport = (drag: CardDragState) => {
-    const left = drag.x - drag.pointerOffsetX;
-    const top = drag.y - drag.pointerOffsetY;
-    return (
-      left >= 0 &&
-      top >= 0 &&
-      left + drag.cardWidth <= window.innerWidth &&
-      top + drag.cardHeight <= window.innerHeight
-    );
-  };
-
   const moveDetachedWindowForDrag = async (drag: CardDragState) => {
     const position = await getDetachedWindowPosition(drag);
     if (position) void moveDetachedCardTo(drag.cardId, position.x, position.y);
@@ -437,7 +426,7 @@ export const ConsoleWindow = () => {
       isPastThreshold
     };
 
-    if (isPastThreshold && !isDragCardFullyInsideConsoleViewport(nextDragState)) {
+    if (isPastThreshold) {
       if (current.detachedWindowPhase === 'none') {
         nextDragState = { ...nextDragState, detachedWindowPhase: 'opening' };
         void openDetachedWindowForDrag(nextDragState);

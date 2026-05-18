@@ -25,6 +25,9 @@ pub fn open_or_focus_at(
     if let Some(window) = app.get_webview_window(&label) {
         if kind == "detached-card" {
             enforce_detached_card_size(&window)?;
+            window
+                .set_always_on_top(true)
+                .map_err(|error| error.to_string())?;
             if let Some((x, y)) = position {
                 set_window_physical_position(&window, x, y)?;
             }
@@ -41,6 +44,9 @@ pub fn open_or_focus_at(
         .resizable(kind == "board")
         .decorations(false)
         .transparent(true);
+    if kind == "detached-card" {
+        builder = builder.always_on_top(true);
+    }
     if kind == "detached-card" && position.is_some() {
         builder = builder.visible(false);
     }

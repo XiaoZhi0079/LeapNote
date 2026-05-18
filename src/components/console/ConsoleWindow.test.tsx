@@ -178,9 +178,6 @@ describe('ConsoleWindow', () => {
     expect(document.querySelector('.drag-card-ghost')).toHaveTextContent('脱离插槽卡片');
     expect(document.querySelector('.drag-card-ghost')).toHaveTextContent('当前阶段：还没有当前阶段');
     await waitFor(() => expect(document.querySelector('.outbound-placeholder')).toBeInTheDocument());
-    expect(open).not.toHaveBeenCalled();
-    fireEvent.pointerUp(dragTarget, { pointerId: 1, clientX: 78, clientY: 22 });
-
     await waitFor(() =>
       expect(open).toHaveBeenCalledWith(
         expect.stringContaining('?window=detached-card&cardId='),
@@ -188,16 +185,20 @@ describe('ConsoleWindow', () => {
         'width=292,height=54'
       )
     );
-    expect(screen.queryByRole('button', { name: /脱离插槽卡片/ })).not.toBeInTheDocument();
+    expect(open).toHaveBeenCalledTimes(1);
+    fireEvent.pointerUp(dragTarget, { pointerId: 1, clientX: 78, clientY: 22 });
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: /脱离插槽卡片/ })).not.toBeInTheDocument());
+    expect(open).toHaveBeenCalledTimes(1);
   });
 
-  test('opens a temporary floating card as soon as the dragged card crosses the console edge', async () => {
+  test('opens a temporary floating card as soon as drag crosses the detach threshold', async () => {
     localStorage.clear();
     vi.spyOn(window, 'open').mockReturnValue(null);
     vi.mocked(openDetachedCardAt).mockClear();
     vi.mocked(moveDetachedCardTo).mockClear();
-    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(100);
-    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(100);
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1000);
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(1000);
     window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
     Element.prototype.setPointerCapture = vi.fn();
     Element.prototype.releasePointerCapture = vi.fn();
