@@ -191,7 +191,7 @@ describe('ConsoleWindow', () => {
     expect(screen.queryByRole('button', { name: /脱离插槽卡片/ })).not.toBeInTheDocument();
   });
 
-  test('opens a temporary floating card while threshold-crossed drag leaves the console viewport', async () => {
+  test('opens a temporary floating card as soon as the dragged card crosses the console edge', async () => {
     localStorage.clear();
     vi.spyOn(window, 'open').mockReturnValue(null);
     vi.mocked(openDetachedCardAt).mockClear();
@@ -216,14 +216,10 @@ describe('ConsoleWindow', () => {
     fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 4, clientX: 20, clientY: 20 });
     fireEvent.pointerMove(dragTarget, { pointerId: 4, clientX: 70, clientY: 22 });
 
-    expect(openDetachedCardAt).not.toHaveBeenCalled();
-
-    fireEvent.pointerMove(dragTarget, { pointerId: 4, clientX: 130, clientY: 24 });
-
     await waitFor(() => expect(openDetachedCardAt).toHaveBeenCalledTimes(1));
     expect(screen.getByRole('button', { name: /拖出后可见/ })).toBeInTheDocument();
 
-    fireEvent.pointerMove(dragTarget, { pointerId: 4, clientX: 145, clientY: 28 });
+    fireEvent.pointerMove(dragTarget, { pointerId: 4, clientX: 85, clientY: 28 });
 
     await waitFor(() => expect(moveDetachedCardTo).toHaveBeenCalledTimes(1));
   });
