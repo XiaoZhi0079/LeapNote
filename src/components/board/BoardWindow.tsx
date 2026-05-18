@@ -18,10 +18,9 @@ import {
   type ReactFlowInstance
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Expand, Minus, MousePointer2, Plus, Sparkles, SquarePlus, Trash2, Upload } from 'lucide-react';
-import { memo, useMemo, useState } from 'react';
+import { Expand, GitBranchPlus, Minus, MousePointer2, Plus, SquarePlus, Trash2, Upload } from 'lucide-react';
+import { memo, useState } from 'react';
 import { useNoteHelperStore } from '../../app/NoteHelperStore';
-import { summarizeFlow } from '../../domain/flowSummary';
 import { getEdgesForCard, getNodesForCard } from '../../domain/selectors';
 import { WindowShell } from '../shared/WindowShell';
 import type { ColorStatus } from '../../domain/types';
@@ -36,7 +35,7 @@ type FlowNodeData = {
 
 const FlowCardNode = memo(({ data }: NodeProps<Node<FlowNodeData>>) => (
   <div className={`flow-card-node status-border-${data.colorStatus} ${data.isCurrent ? 'is-current' : ''}`}>
-    <Handle type="target" position={Position.Left} />
+    <Handle className="flow-node-handle flow-node-handle-target" type="target" position={Position.Left} />
     {data.isCurrent && <span className="current-badge">当前</span>}
     <input
       className="nodrag nopan"
@@ -48,7 +47,7 @@ const FlowCardNode = memo(({ data }: NodeProps<Node<FlowNodeData>>) => (
     <button className="nodrag nopan" type="button" onClick={data.onSetCurrent}>
       设为当前
     </button>
-    <Handle type="source" position={Position.Right} />
+    <Handle className="flow-node-handle flow-node-handle-source" type="source" position={Position.Right} />
   </div>
 ));
 
@@ -72,8 +71,6 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
   const card = state.cards.find((item) => item.id === cardId);
   const nodes = getNodesForCard(state, cardId);
   const edges = getEdgesForCard(state, cardId);
-  const summary = useMemo(() => summarizeFlow(state, cardId), [state, cardId]);
-  const [draftEdgeLabel, setDraftEdgeLabel] = useState('');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [flowInstance, setFlowInstance] = useState<ReactFlowInstance<Node<FlowNodeData>, Edge> | null>(null);
@@ -83,8 +80,9 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
 
   const addNode = () => {
     const nodeId = createNodeAction(cardId, '', 160 + nodes.length * 160, 160 + (nodes.length % 3) * 90);
-    if (nodes.length > 0) createEdgeAction(cardId, nodes[nodes.length - 1].id, nodeId, '下一步');
     markCurrentNodeAction(cardId, nodeId);
+    setSelectedNodeId(nodeId);
+    setSelectedEdgeId(null);
   };
 
   const flowNodes: Node<FlowNodeData>[] = nodes.map((node) => ({
@@ -103,6 +101,16 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     ? null
     : (nodes.find((node) => node.id === selectedNodeId) ?? nodes.find((node) => node.id === card.currentNodeId) ?? null);
   const selectedEdge = edges.find((edge) => edge.id === selectedEdgeId) ?? null;
+
+  const createBranchFromSelectedNode = () => {
+    if (!selectedNode) return;
+    const branchIndex = edges.filter((edge) => edge.sourceNodeId === selectedNode.id).length;
+    const nodeId = createNodeAction(cardId, '', selectedNode.x + 220, selectedNode.y + 80 + branchIndex * 70);
+    createEdgeAction(cardId, selectedNode.id, nodeId, '分支');
+    markCurrentNodeAction(cardId, nodeId);
+    setSelectedNodeId(nodeId);
+    setSelectedEdgeId(null);
+  };
 
   const flowEdges: Edge[] = edges.map((edge) => ({
     id: edge.id,
@@ -149,8 +157,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
   const handleConnect = (connection: Connection) => {
     if (!connection.source || !connection.target) return;
     addEdge(connection, flowEdges);
-    createEdgeAction(cardId, connection.source, connection.target, draftEdgeLabel.trim() || '下一步');
-    setDraftEdgeLabel('');
+    createEdgeAction(cardId, connection.source, connection.target, '连线');
   };
 
   const syncZoomFromFlow = (instance = flowInstance) => {
@@ -189,11 +196,11 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
           <button type="button" aria-label="新增节点" onClick={addNode}>
             <SquarePlus size={19} />
           </button>
+          <button type="button" aria-label="创建分支" onClick={createBranchFromSelectedNode} disabled={!selectedNode}>
+            <GitBranchPlus size={19} />
+          </button>
           <button type="button" aria-label="导出">
             <Upload size={19} />
-          </button>
-          <button type="button" aria-label="摘要">
-            <Sparkles size={19} />
           </button>
           <div className="board-spacer" />
           <div className="board-zoom-controls">
@@ -326,13 +333,6 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
               </div>
             </aside>
           )}
-          <aside className="summary-panel">
-            <strong>
-              <span>AI</span>
-              流程摘要
-            </strong>
-            <p>{summary}</p>
-          </aside>
         </section>
       </main>
     </WindowShell>

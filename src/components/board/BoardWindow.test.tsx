@@ -14,7 +14,7 @@ const reactFlowMocks = vi.hoisted(() => ({
 vi.mock('@xyflow/react', async () => ({
   Background: () => <div data-testid="flow-background" />,
   Controls: () => <div data-testid="flow-controls" />,
-  Handle: () => <span data-testid="flow-handle" />,
+  Handle: ({ className }: any) => <span className={className} data-testid="flow-handle" />,
   MarkerType: { ArrowClosed: 'arrowclosed' },
   MiniMap: () => <div data-testid="flow-minimap" />,
   Position: { Left: 'left', Right: 'right' },
@@ -183,6 +183,17 @@ describe('BoardWindow', () => {
     await waitFor(() => expect(within(node).getByDisplayValue('发布清单已确认')).toBeInTheDocument());
   });
 
+  test('renders visible connection handles for manual line drawing', async () => {
+    await renderBoard();
+
+    const node = screen.getByTestId('flow-node-node_1');
+    const handles = within(node).getAllByTestId('flow-handle');
+
+    expect(handles).toHaveLength(2);
+    expect(handles[0]).toHaveClass('flow-node-handle');
+    expect(handles[1]).toHaveClass('flow-node-handle');
+  });
+
   test('edits the selected edge from a focused inspector instead of the always-on edge list', async () => {
     await renderBoard();
 
@@ -214,5 +225,41 @@ describe('BoardWindow', () => {
       const stored = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
       expect(stored.nodes.find((node) => node.id === 'node_1')).toMatchObject({ x: 260, y: 310 });
     });
+  });
+
+  test('adds a free node without forcing it into the existing linear flow', async () => {
+    await renderBoard();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增节点' }));
+
+    await waitFor(() => {
+      const stored = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
+      expect(stored.nodes).toHaveLength(3);
+      expect(stored.edges).toHaveLength(1);
+    });
+  });
+
+  test('creates a branch from the selected node when requested', async () => {
+    await renderBoard();
+
+    fireEvent.click(screen.getByText('select node_1'));
+    fireEvent.click(screen.getByRole('button', { name: '创建分支' }));
+
+    await waitFor(() => {
+      const stored = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
+      expect(stored.nodes).toHaveLength(3);
+      expect(stored.edges).toHaveLength(2);
+      expect(stored.edges.find((edge) => edge.id !== 'edge_1')).toMatchObject({
+        sourceNodeId: 'node_1',
+        label: '分支'
+      });
+    });
+  });
+
+  test('does not render the passive summary panel over the canvas', async () => {
+    await renderBoard();
+
+    expect(document.querySelector('.summary-panel')).not.toBeInTheDocument();
+    expect(screen.queryByText('流程摘要')).not.toBeInTheDocument();
   });
 });
