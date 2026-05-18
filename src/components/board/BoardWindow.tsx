@@ -14,7 +14,8 @@ import {
   type EdgeChange,
   type Node,
   type NodeChange,
-  type NodeProps
+  type NodeProps,
+  type ReactFlowInstance
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { Expand, Minus, MousePointer2, Plus, Sparkles, SquarePlus, Trash2, Upload } from 'lucide-react';
@@ -38,12 +39,13 @@ const FlowCardNode = memo(({ data }: NodeProps<Node<FlowNodeData>>) => (
     <Handle type="target" position={Position.Left} />
     {data.isCurrent && <span className="current-badge">当前</span>}
     <input
+      className="nodrag nopan"
       aria-label="节点文本"
       value={data.text}
       onChange={(event) => data.onRename(event.target.value)}
       onFocus={(event) => event.currentTarget.select()}
     />
-    <button type="button" onClick={data.onSetCurrent}>
+    <button className="nodrag nopan" type="button" onClick={data.onSetCurrent}>
       设为当前
     </button>
     <Handle type="source" position={Position.Right} />
@@ -73,6 +75,9 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
   const summary = useMemo(() => summarizeFlow(state, cardId), [state, cardId]);
   const [draftEdgeLabel, setDraftEdgeLabel] = useState('');
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [flowInstance, setFlowInstance] = useState<ReactFlowInstance<Node<FlowNodeData>, Edge> | null>(null);
+  const [zoom, setZoom] = useState(1);
 
   if (!card) return <WindowShell title="画板">未找到卡片</WindowShell>;
 
@@ -94,7 +99,10 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
       onRename: (text) => updateNodeAction(node.id, text, node.x, node.y)
     }
   }));
-  const selectedNode = nodes.find((node) => node.id === selectedNodeId) ?? nodes.find((node) => node.id === card.currentNodeId);
+  const selectedNode = selectedEdgeId
+    ? null
+    : (nodes.find((node) => node.id === selectedNodeId) ?? nodes.find((node) => node.id === card.currentNodeId) ?? null);
+  const selectedEdge = edges.find((edge) => edge.id === selectedEdgeId) ?? null;
 
   const flowEdges: Edge[] = edges.map((edge) => ({
     id: edge.id,
@@ -121,12 +129,21 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
       if (change.type === 'position' && change.position) {
         const node = nodes.find((item) => item.id === change.id);
         if (node) updateNodeAction(node.id, node.text, change.position.x, change.position.y);
+      } else if (change.type === 'remove') {
+        deleteNodeAction(change.id);
+        if (selectedNodeId === change.id) setSelectedNodeId(null);
       }
     }
   };
 
   const handleEdgeChanges = (changes: EdgeChange[]) => {
     applyEdgeChanges(changes, flowEdges);
+    for (const change of changes) {
+      if (change.type === 'remove') {
+        deleteEdgeAction(change.id);
+        if (selectedEdgeId === change.id) setSelectedEdgeId(null);
+      }
+    }
   };
 
   const handleConnect = (connection: Connection) => {
@@ -134,6 +151,32 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     addEdge(connection, flowEdges);
     createEdgeAction(cardId, connection.source, connection.target, draftEdgeLabel.trim() || '下一步');
     setDraftEdgeLabel('');
+  };
+
+  const syncZoomFromFlow = (instance = flowInstance) => {
+    if (!instance) return;
+    setZoom(instance.getZoom());
+  };
+
+  const handleZoomIn = () => {
+    flowInstance?.zoomIn();
+    syncZoomFromFlow();
+  };
+
+  const handleZoomOut = () => {
+    flowInstance?.zoomOut();
+    syncZoomFromFlow();
+  };
+
+  const handleFitView = () => {
+    flowInstance?.fitView({ padding: 0.22, duration: 180 });
+    syncZoomFromFlow();
+  };
+
+  const deleteSelectedEdge = () => {
+    if (!selectedEdge) return;
+    deleteEdgeAction(selectedEdge.id);
+    setSelectedEdgeId(null);
   };
 
   return (
@@ -154,14 +197,14 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
           </button>
           <div className="board-spacer" />
           <div className="board-zoom-controls">
-            <button type="button" aria-label="缩小">
+            <button type="button" aria-label="缩小" onClick={handleZoomOut}>
               <Minus size={18} />
             </button>
-            <span>100%</span>
-            <button type="button" aria-label="放大">
+            <span>{Math.round(zoom * 100)}%</span>
+            <button type="button" aria-label="放大" onClick={handleZoomIn}>
               <Plus size={18} />
             </button>
-            <button type="button" aria-label="适应画布">
+            <button type="button" aria-label="适应画布" onClick={handleFitView}>
               <Expand size={18} />
             </button>
           </div>
@@ -174,39 +217,62 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
             onNodesChange={handleNodeChanges}
             onEdgesChange={handleEdgeChanges}
             onConnect={handleConnect}
-            onNodeClick={(_, node) => setSelectedNodeId(node.id)}
+            onInit={(instance) => {
+              setFlowInstance(instance);
+              syncZoomFromFlow(instance);
+            }}
+            onMoveEnd={(_, viewport) => setZoom(viewport.zoom)}
+            onNodeClick={(_, node) => {
+              setSelectedNodeId(node.id);
+              setSelectedEdgeId(null);
+            }}
+            onEdgeClick={(_, edge) => {
+              setSelectedEdgeId(edge.id);
+              setSelectedNodeId(null);
+            }}
+            onPaneClick={() => {
+              setSelectedEdgeId(null);
+              setSelectedNodeId(null);
+            }}
             fitView
           >
             <Background color="#9bb7b5" gap={36} size={1.3} />
             <MiniMap pannable zoomable />
             <Controls />
           </ReactFlow>
-          {edges.length > 0 && (
-            <div className="edge-editor">
-              <span>连线</span>
-              {edges.map((edge) => (
-                <label key={edge.id}>
-                  {edge.sourceNodeId.slice(0, 6)} → {edge.targetNodeId.slice(0, 6)}
-                  <span>
-                    <input value={edge.label} onChange={(event) => updateEdgeAction(edge.id, event.target.value)} />
-                    <select
-                      aria-label="连线状态"
-                      value={edge.colorStatus}
-                      onChange={(event) => updateEdgeAction(edge.id, edge.label, event.target.value as ColorStatus)}
-                    >
-                      <option value="default">默认</option>
-                      <option value="pending">待处理</option>
-                      <option value="active">进行中</option>
-                      <option value="done">完成</option>
-                      <option value="blocked">阻塞</option>
-                    </select>
-                    <button type="button" aria-label="删除连线" onClick={() => deleteEdgeAction(edge.id)}>
-                      <Trash2 size={14} />
-                    </button>
-                  </span>
-                </label>
-              ))}
-            </div>
+          {selectedEdge && (
+            <aside className="edge-inspector">
+              <strong>连线属性</strong>
+              <label>
+                连线文本
+                <input
+                  className="nodrag nopan"
+                  value={selectedEdge.label}
+                  onChange={(event) => updateEdgeAction(selectedEdge.id, event.target.value)}
+                />
+              </label>
+              <label>
+                连线状态
+                <select
+                  className="nodrag nopan"
+                  aria-label="连线状态"
+                  value={selectedEdge.colorStatus}
+                  onChange={(event) =>
+                    updateEdgeAction(selectedEdge.id, selectedEdge.label, event.target.value as ColorStatus)
+                  }
+                >
+                  <option value="default">默认</option>
+                  <option value="pending">待处理</option>
+                  <option value="active">进行中</option>
+                  <option value="done">完成</option>
+                  <option value="blocked">阻塞</option>
+                </select>
+              </label>
+              <button type="button" aria-label="删除连线" onClick={deleteSelectedEdge}>
+                <Trash2 size={14} />
+                删除连线
+              </button>
+            </aside>
           )}
           {selectedNode && (
             <aside className="node-inspector">
@@ -214,6 +280,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
               <label>
                 文本
                 <input
+                  className="nodrag nopan"
                   value={selectedNode.text}
                   onChange={(event) =>
                     updateNodeAction(selectedNode.id, event.target.value, selectedNode.x, selectedNode.y)
@@ -223,6 +290,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
               <label>
                 状态
                 <select
+                  className="nodrag nopan"
                   value={selectedNode.colorStatus}
                   onChange={(event) =>
                     updateNodeAction(

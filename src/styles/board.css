@@ -144,17 +144,15 @@
   border-radius: 12px;
 }
 
-.edge-editor {
+.edge-inspector {
   position: absolute;
   left: 15px;
   bottom: 15px;
   display: grid;
-  gap: 6px;
+  gap: 8px;
   width: min(220px, calc(100% - 30px));
-  max-height: 140px;
-  overflow: auto;
   padding: 10px;
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.94);
   border: 1px solid rgba(125, 221, 211, 0.54);
   border-radius: 10px;
 }
@@ -176,7 +174,8 @@
   color: var(--color-text);
 }
 
-.node-inspector label {
+.node-inspector label,
+.edge-inspector label {
   display: grid;
   gap: 3px;
   color: var(--color-text-muted);
@@ -185,7 +184,9 @@
 }
 
 .node-inspector input,
-.node-inspector select {
+.node-inspector select,
+.edge-inspector input,
+.edge-inspector select {
   min-height: 23px;
   padding: 0 7px;
   color: var(--color-text-regular);
@@ -217,37 +218,17 @@
   background: rgba(239, 68, 68, 0.1);
 }
 
-.edge-editor span {
+.edge-inspector strong {
   color: var(--color-text);
   font-weight: 800;
 }
 
-.edge-editor label {
-  display: grid;
-  gap: 3px;
-  color: var(--color-text-muted);
-  font-size: 10px;
-}
-
-.edge-editor span {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 56px 23px;
+.edge-inspector button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   gap: 4px;
-}
-
-.edge-editor input,
-.edge-editor select {
-  min-height: 22px;
-  padding: 0 7px;
-  border: 1px solid rgba(13, 148, 136, 0.18);
-  border-radius: 6px;
-}
-
-.edge-editor button {
-  display: grid;
-  place-items: center;
-  width: 23px;
-  height: 22px;
+  min-height: 24px;
   color: #b91c1c;
   background: rgba(239, 68, 68, 0.1);
   border: 0;
