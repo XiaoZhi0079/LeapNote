@@ -31,11 +31,24 @@ pub fn open_or_focus_at(
             if let Some((x, y)) = position {
                 set_window_physical_position(&window, x, y)?;
             }
+            window.show().map_err(|error| error.to_string())?;
         }
         window.set_focus().map_err(|error| error.to_string())?;
         return Ok(());
     }
 
+    create_window(app, kind, card_id, position, true)?;
+    Ok(())
+}
+
+fn create_window(
+    app: &AppHandle,
+    kind: &str,
+    card_id: &str,
+    position: Option<(i32, i32)>,
+    visible: bool,
+) -> Result<WebviewWindow, String> {
+    let label = format!("{}-{}", kind, card_id);
     let title = if kind == "board" { "画板" } else { "卡片" };
     let url = WebviewUrl::App(format!("index.html?window={kind}&cardId={card_id}").into());
     let mut builder = WebviewWindowBuilder::new(app, label, url)
@@ -46,8 +59,11 @@ pub fn open_or_focus_at(
         .transparent(true);
     if kind == "detached-card" {
         builder = builder.always_on_top(true);
+        if let Some(main_window) = app.get_webview_window("main") {
+            builder = builder.owner(&main_window).map_err(|error| error.to_string())?;
+        }
     }
-    if kind == "detached-card" && position.is_some() {
+    if !visible {
         builder = builder.visible(false);
     }
 
@@ -58,11 +74,46 @@ pub fn open_or_focus_at(
         enforce_detached_card_size(&window)?;
         if let Some((x, y)) = position {
             set_window_physical_position(&window, x, y)?;
+        }
+        if visible {
             window.show().map_err(|error| error.to_string())?;
         }
     }
     prepare_native_window(&window);
 
+    Ok(window)
+}
+
+pub fn prepare_detached_card(app: &AppHandle, card_id: &str, x: i32, y: i32) -> Result<(), String> {
+    let label = format!("detached-card-{card_id}");
+    if let Some(window) = app.get_webview_window(&label) {
+        enforce_detached_card_size(&window)?;
+        window
+            .set_always_on_top(true)
+            .map_err(|error| error.to_string())?;
+        set_window_physical_position(&window, x, y)?;
+        window.hide().map_err(|error| error.to_string())?;
+        return Ok(());
+    }
+
+    create_window(app, "detached-card", card_id, Some((x, y)), false)?;
+    Ok(())
+}
+
+pub fn show_detached_card_at(app: &AppHandle, card_id: &str, x: i32, y: i32) -> Result<(), String> {
+    let label = format!("detached-card-{card_id}");
+    if let Some(window) = app.get_webview_window(&label) {
+        enforce_detached_card_size(&window)?;
+        window
+            .set_always_on_top(true)
+            .map_err(|error| error.to_string())?;
+        set_window_physical_position(&window, x, y)?;
+        window.show().map_err(|error| error.to_string())?;
+        window.set_focus().map_err(|error| error.to_string())?;
+        return Ok(());
+    }
+
+    create_window(app, "detached-card", card_id, Some((x, y)), true)?;
     Ok(())
 }
 
@@ -79,6 +130,14 @@ pub fn close_detached_card(app: &AppHandle, card_id: &str) -> Result<(), String>
     let label = format!("detached-card-{card_id}");
     if let Some(window) = app.get_webview_window(&label) {
         window.close().map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+pub fn hide_detached_card(app: &AppHandle, card_id: &str) -> Result<(), String> {
+    let label = format!("detached-card-{card_id}");
+    if let Some(window) = app.get_webview_window(&label) {
+        window.hide().map_err(|error| error.to_string())?;
     }
     Ok(())
 }

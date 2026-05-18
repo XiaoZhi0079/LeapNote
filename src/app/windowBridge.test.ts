@@ -6,12 +6,15 @@ import {
   emitDetachedCardDrop,
   getCurrentWindowOuterPosition,
   getCursorScreenPosition,
+  hideDetachedCard,
   moveCurrentWindowTo,
   onDetachedCardDockConfirm,
   onDetachedCardDragMove,
   onDetachedCardDrop,
   openBoard,
-  openDetachedCard
+  openDetachedCard,
+  prepareDetachedCard,
+  showDetachedCardAt
 } from './windowBridge';
 
 describe('windowBridge browser fallback', () => {
@@ -45,6 +48,26 @@ describe('windowBridge browser fallback', () => {
 
   test('does not close detached cards when Tauri is unavailable', async () => {
     await expect(closeDetachedCard('card_1')).resolves.toBe(false);
+  });
+
+  test('does not prepare detached cards when Tauri is unavailable', async () => {
+    await expect(prepareDetachedCard('card_1', 10, 20)).resolves.toBe(false);
+  });
+
+  test('does not hide detached cards when Tauri is unavailable', async () => {
+    await expect(hideDetachedCard('card_1')).resolves.toBe(false);
+  });
+
+  test('opens a detached card when showing at a position in browser fallback', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+
+    await expect(showDetachedCardAt('card_1', 10, 20)).resolves.toBe(false);
+
+    expect(open).toHaveBeenCalledWith(
+      '?window=detached-card&cardId=card_1',
+      'detached-card-card_1',
+      'width=292,height=54'
+    );
   });
 
   test('does not read screen positions when Tauri is unavailable', async () => {

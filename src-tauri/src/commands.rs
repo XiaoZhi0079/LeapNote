@@ -16,6 +16,26 @@ pub async fn open_card_window_at(
 }
 
 #[tauri::command]
+pub async fn prepare_card_window(
+    app: tauri::AppHandle,
+    card_id: String,
+    x: i32,
+    y: i32,
+) -> Result<(), String> {
+    windows::prepare_detached_card(&app, &card_id, x, y)
+}
+
+#[tauri::command]
+pub async fn show_card_window_at(
+    app: tauri::AppHandle,
+    card_id: String,
+    x: i32,
+    y: i32,
+) -> Result<(), String> {
+    windows::show_detached_card_at(&app, &card_id, x, y)
+}
+
+#[tauri::command]
 pub async fn move_card_window(
     app: tauri::AppHandle,
     card_id: String,
@@ -28,6 +48,11 @@ pub async fn move_card_window(
 #[tauri::command]
 pub async fn close_card_window(app: tauri::AppHandle, card_id: String) -> Result<(), String> {
     windows::close_detached_card(&app, &card_id)
+}
+
+#[tauri::command]
+pub async fn hide_card_window(app: tauri::AppHandle, card_id: String) -> Result<(), String> {
+    windows::hide_detached_card(&app, &card_id)
 }
 
 #[tauri::command]

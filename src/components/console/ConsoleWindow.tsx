@@ -2,16 +2,18 @@ import { ArrowLeft, PanelTopOpen, Plus, RotateCcw, Search, Trash2 } from 'lucide
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useNoteHelperStore } from '../../app/NoteHelperStore';
 import {
-  closeDetachedCard,
   emitDetachedCardDockConfirm,
   getCurrentWindowOuterPosition,
   getCursorScreenPosition,
+  hideDetachedCard,
   moveDetachedCardTo,
   onDetachedCardDragMove,
   onDetachedCardDrop,
   openBoard,
   openDetachedCard,
   openDetachedCardAt,
+  prepareDetachedCard,
+  showDetachedCardAt,
   type DetachedCardDragMovePayload,
   type DetachedCardDropPayload
 } from '../../app/windowBridge';
@@ -354,6 +356,9 @@ export const ConsoleWindow = () => {
     };
     dragStateRef.current = nextDragState;
     setDragState(nextDragState);
+    void getDetachedWindowPosition(nextDragState).then((position) => {
+      if (position) void prepareDetachedCard(nextDragState.cardId, position.x, position.y);
+    });
   };
 
   const getDetachedWindowPosition = async (drag: CardDragState) => {
@@ -386,13 +391,13 @@ export const ConsoleWindow = () => {
   };
 
   const closeDetachedWindowForDrag = (drag: CardDragState) => {
-    void closeDetachedCard(drag.cardId);
+    void hideDetachedCard(drag.cardId);
   };
 
   const openDetachedWindowForDrag = async (drag: CardDragState) => {
     const position = await getDetachedWindowPosition(drag);
     if (!position) return;
-    await openDetachedCardAt(drag.cardId, position.x, position.y);
+    await showDetachedCardAt(drag.cardId, position.x, position.y);
     const current = dragStateRef.current;
     if (committedDetachedDragCardIdsRef.current.delete(drag.cardId)) {
       return;
@@ -403,7 +408,7 @@ export const ConsoleWindow = () => {
       current.cardId !== drag.cardId ||
       current.detachedWindowPhase !== 'opening'
     ) {
-      void closeDetachedCard(drag.cardId);
+      void hideDetachedCard(drag.cardId);
       return;
     }
     const nextDragState: CardDragState = {
