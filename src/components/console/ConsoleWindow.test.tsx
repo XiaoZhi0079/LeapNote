@@ -382,9 +382,8 @@ describe('ConsoleWindow', () => {
     await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
   });
 
-  test('edits a card goal by double clicking the goal text without opening a detached card', async () => {
+  test('does not edit a card goal by double clicking the goal text', async () => {
     localStorage.clear();
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
     render(
       <NoteHelperStoreProvider>
         <ConsoleWindow />
@@ -397,15 +396,8 @@ describe('ConsoleWindow', () => {
 
     await userEvent.dblClick(screen.getByRole('button', { name: /初始目标/ }));
 
-    expect(open).not.toHaveBeenCalled();
-    expect(screen.getByLabelText('目标')).toHaveValue('初始目标');
-
-    await userEvent.clear(screen.getByLabelText('目标'));
-    await userEvent.type(screen.getByLabelText('目标'), '修改后的目标');
-    await userEvent.click(screen.getByRole('button', { name: '保存' }));
-
-    expect(await screen.findByText('修改后的目标')).toBeInTheDocument();
-    expect(screen.queryByText('初始目标')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('目标')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /初始目标/ })).toBeInTheDocument();
   });
 
   test('edits a card goal from the edit icon', async () => {
@@ -440,7 +432,7 @@ describe('ConsoleWindow', () => {
     cards.forEach((card) => expect(card).not.toHaveClass('is-selected'));
   });
 
-  test('cycles a single card color independently from the card actions', async () => {
+  test('chooses a single card color independently from the card palette', async () => {
     await renderConsoleWithState({
       cards: [
         cardFixture('card_1', '单独变色一', 'slot', 1000),
@@ -453,9 +445,10 @@ describe('ConsoleWindow', () => {
     const firstCard = screen.getByRole('button', { name: /单独变色一/ }).closest('article') as HTMLElement;
     const secondCard = screen.getByRole('button', { name: /单独变色二/ }).closest('article') as HTMLElement;
 
-    await userEvent.click(within(firstCard).getByRole('button', { name: '切换卡片颜色' }));
+    await userEvent.click(within(firstCard).getByRole('button', { name: '选择卡片颜色' }));
+    await userEvent.click(within(firstCard).getByRole('button', { name: '卡片颜色：红色' }));
 
-    await waitFor(() => expect(firstCard).toHaveClass('card-color-pending'));
+    await waitFor(() => expect(firstCard).toHaveClass('card-color-blocked'));
     expect(secondCard).toHaveClass('card-color-active');
   });
 

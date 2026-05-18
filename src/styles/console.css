@@ -158,6 +158,9 @@
 }
 
 .console-card {
+  --card-text-color: #173130;
+  --card-muted-color: rgba(23, 49, 48, 0.68);
+  --card-action-color: #0f766e;
   display: grid;
   grid-template-columns: 10px minmax(0, 1fr) auto;
   align-items: center;
@@ -168,7 +171,9 @@
   background: rgba(214, 225, 224, 0.68);
   border: 1px solid rgba(125, 143, 150, 0.12);
   border-radius: 12px;
+  color: var(--card-text-color);
   cursor: grab;
+  position: relative;
   touch-action: none;
   transition:
     transform 170ms ease,
@@ -178,33 +183,47 @@
 }
 
 .console-card.card-color-active {
-  background: rgba(207, 228, 225, 0.72);
-  border-color: rgba(20, 184, 166, 0.16);
+  --card-text-color: #f5fffd;
+  --card-muted-color: rgba(245, 255, 253, 0.74);
+  --card-action-color: #0f766e;
+  background: #2a8f85;
+  border-color: rgba(8, 88, 80, 0.28);
 }
 
 .console-card.card-color-pending {
-  background: rgba(238, 226, 195, 0.72);
-  border-color: rgba(245, 158, 11, 0.18);
+  --card-text-color: #2f2503;
+  --card-muted-color: rgba(47, 37, 3, 0.66);
+  --card-action-color: #8a5a00;
+  background: #f0cc62;
+  border-color: rgba(180, 118, 0, 0.24);
 }
 
 .console-card.card-color-done {
-  background: rgba(207, 232, 220, 0.72);
-  border-color: rgba(52, 211, 153, 0.18);
+  --card-text-color: #f6fff8;
+  --card-muted-color: rgba(246, 255, 248, 0.74);
+  --card-action-color: #15703d;
+  background: #3f9b61;
+  border-color: rgba(22, 101, 52, 0.24);
 }
 
 .console-card.card-color-blocked {
-  background: rgba(235, 211, 211, 0.72);
-  border-color: rgba(239, 68, 68, 0.18);
+  --card-text-color: #fff8f8;
+  --card-muted-color: rgba(255, 248, 248, 0.76);
+  --card-action-color: #b91c1c;
+  background: #c85b5b;
+  border-color: rgba(153, 27, 27, 0.28);
 }
 
 .console-card.card-color-default {
+  --card-text-color: #173130;
+  --card-muted-color: rgba(23, 49, 48, 0.68);
+  --card-action-color: #0f766e;
   background: rgba(214, 225, 224, 0.68);
   border-color: rgba(125, 143, 150, 0.12);
 }
 
 .console-card:hover {
-  background: rgba(153, 182, 181, 0.88);
-  border-color: rgba(15, 159, 147, 0.28);
+  filter: brightness(0.94) saturate(1.04);
 }
 
 .console-card.is-dragging-origin {
@@ -214,6 +233,8 @@
 }
 
 .console-card.is-recalled {
+  --card-text-color: #173130;
+  --card-muted-color: rgba(23, 49, 48, 0.68);
   background: rgba(204, 232, 229, 0.92);
   border-color: rgba(20, 184, 166, 0.28);
   animation: recalled-card-pop 780ms cubic-bezier(0.18, 0.9, 0.24, 1);
@@ -237,14 +258,14 @@
 }
 
 .console-card-text strong {
-  color: var(--color-text);
+  color: var(--card-text-color);
   font-size: 14px;
   font-weight: 800;
 }
 
 .console-card-text span {
   margin-top: 2px;
-  color: var(--color-text-muted);
+  color: var(--card-muted-color);
   font-size: 11px;
 }
 
@@ -260,7 +281,8 @@
     transform 150ms ease;
 }
 
-.console-card:hover .console-card-actions {
+.console-card:hover .console-card-actions,
+.console-card:focus-within .console-card-actions {
   opacity: 1;
   transform: translateX(0);
 }
@@ -273,14 +295,64 @@
   width: 22px;
   height: 22px;
   line-height: 0;
-  color: var(--color-primary);
-  background: rgba(255, 255, 255, 0.35);
+  color: var(--card-action-color);
+  background: rgba(255, 255, 255, 0.72);
   border: 0;
   border-radius: 7px;
 }
 
 .console-card-actions button svg {
   display: block;
+}
+
+.card-color-palette {
+  position: absolute;
+  top: 30px;
+  right: 52px;
+  z-index: 4;
+  display: flex;
+  gap: 5px;
+  padding: 6px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 8px;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
+}
+
+.console-card-actions .card-color-swatch {
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 2px solid rgba(255, 255, 255, 0.86);
+  border-radius: 999px;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.12);
+}
+
+.console-card-actions .card-color-swatch.is-active {
+  box-shadow:
+    0 0 0 1px rgba(15, 23, 42, 0.22),
+    0 0 0 4px rgba(15, 118, 110, 0.2);
+}
+
+.card-color-swatch-default {
+  background: #d6e1e0;
+}
+
+.card-color-swatch-active {
+  background: #2a8f85;
+}
+
+.card-color-swatch-pending {
+  background: #f0cc62;
+}
+
+.card-color-swatch-done {
+  background: #3f9b61;
+}
+
+.card-color-swatch-blocked {
+  background: #c85b5b;
 }
 
 .drag-card-ghost {

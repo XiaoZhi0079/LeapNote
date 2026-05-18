@@ -25,12 +25,13 @@ import { WindowShell } from '../shared/WindowShell';
 const CARD_DRAG_THRESHOLD = 48;
 const DETACHED_CARD_WIDTH = 292;
 const DETACHED_CARD_HEIGHT = 54;
-const CARD_COLOR_ORDER: ColorStatus[] = ['active', 'pending', 'done', 'blocked', 'default'];
-
-const getNextCardColor = (colorStatus: ColorStatus): ColorStatus => {
-  const currentIndex = CARD_COLOR_ORDER.indexOf(colorStatus);
-  return CARD_COLOR_ORDER[(currentIndex + 1) % CARD_COLOR_ORDER.length] ?? 'active';
-};
+const CARD_COLOR_OPTIONS: Array<{ status: ColorStatus; label: string }> = [
+  { status: 'default', label: '默认' },
+  { status: 'active', label: '青色' },
+  { status: 'pending', label: '黄色' },
+  { status: 'done', label: '绿色' },
+  { status: 'blocked', label: '红色' }
+];
 
 type CardDragState = {
   cardId: string;
@@ -95,6 +96,7 @@ export const ConsoleWindow = () => {
   const [dragState, setDragState] = useState<CardDragState | null>(null);
   const [dockDragState, setDockDragState] = useState<DockDragState | null>(null);
   const [outboundPlaceholder, setOutboundPlaceholder] = useState<OutboundPlaceholderState | null>(null);
+  const [openColorPaletteCardId, setOpenColorPaletteCardId] = useState<string | null>(null);
   const cardListRef = useRef<HTMLDivElement | null>(null);
   const dragStateRef = useRef<CardDragState | null>(null);
   const dockDragStateRef = useRef<DockDragState | null>(null);
@@ -589,8 +591,9 @@ export const ConsoleWindow = () => {
     startEditing(cardId);
   };
 
-  const cycleCardColor = (card: (typeof cards)[number]) => {
-    updateCardAction(card.id, card.title, card.goal, getNextCardColor(card.colorStatus));
+  const chooseCardColor = (card: (typeof cards)[number], colorStatus: ColorStatus) => {
+    updateCardAction(card.id, card.title, card.goal, colorStatus);
+    setOpenColorPaletteCardId(null);
   };
 
   return (
@@ -740,23 +743,17 @@ export const ConsoleWindow = () => {
                     onPointerMove={moveCardDrag}
                     onPointerUp={finishCardDrag}
                     onPointerCancel={cancelCardDrag}
-                    onDoubleClick={(event) => {
-                      if ((event.target as HTMLElement).closest('.console-card-actions')) return;
-                      event.preventDefault();
-                      editCardFromDoubleClick(card.id);
-                    }}
                   >
                     <span className={`status-dot status-${card.colorStatus}`} />
                     <button
                       className="console-card-text"
                       type="button"
                       onClick={(event) => {
-                        if (event.detail > 1) return;
+                        if (event.detail > 1) {
+                          clearPendingCardOpen();
+                          return;
+                        }
                         openCardFromClick(card.id);
-                      }}
-                      onDoubleClick={(event) => {
-                        event.preventDefault();
-                        editCardFromDoubleClick(card.id);
                       }}
                     >
                       <strong>{card.goal}</strong>
@@ -766,9 +763,31 @@ export const ConsoleWindow = () => {
                       <button aria-label="修改目标" type="button" onClick={() => editCardFromDoubleClick(card.id)}>
                         <Pencil size={15} />
                       </button>
-                      <button aria-label="切换卡片颜色" type="button" onClick={() => cycleCardColor(card)}>
+                      <button
+                        aria-label="选择卡片颜色"
+                        aria-expanded={openColorPaletteCardId === card.id}
+                        type="button"
+                        onClick={() =>
+                          setOpenColorPaletteCardId((currentCardId) => (currentCardId === card.id ? null : card.id))
+                        }
+                      >
                         <Palette size={15} />
                       </button>
+                      {openColorPaletteCardId === card.id && (
+                        <div className="card-color-palette" aria-label="卡片颜色">
+                          {CARD_COLOR_OPTIONS.map((option) => (
+                            <button
+                              aria-label={`卡片颜色：${option.label}`}
+                              className={`card-color-swatch card-color-swatch-${option.status} ${
+                                card.colorStatus === option.status ? 'is-active' : ''
+                              }`}
+                              key={option.status}
+                              type="button"
+                              onClick={() => chooseCardColor(card, option.status)}
+                            />
+                          ))}
+                        </div>
+                      )}
                       <button aria-label="打开画板" type="button" onClick={() => void openBoard(card.id)}>
                         <PanelTopOpen size={16} />
                       </button>
