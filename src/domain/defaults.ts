@@ -3,7 +3,9 @@ import type { NoteHelperState, WindowState } from './types';
 export const createInitialState = (): NoteHelperState => ({
   cards: [],
   nodes: [],
-  edges: []
+  edges: [],
+  boardScenes: [],
+  stageBlocks: []
 });
 
 export const defaultConsoleWindow: WindowState = {

@@ -53,23 +53,34 @@ fn create_window(
     let url = WebviewUrl::App(format!("index.html?window={kind}&cardId={card_id}").into());
     let mut builder = WebviewWindowBuilder::new(app, label, url)
         .title(title)
-        .inner_size(if kind == "board" { 800.0 } else { DETACHED_CARD_WIDTH }, if kind == "board" { 600.0 } else { DETACHED_CARD_HEIGHT })
+        .inner_size(
+            if kind == "board" {
+                800.0
+            } else {
+                DETACHED_CARD_WIDTH
+            },
+            if kind == "board" {
+                600.0
+            } else {
+                DETACHED_CARD_HEIGHT
+            },
+        )
         .resizable(kind == "board")
         .decorations(false)
         .transparent(true);
     if kind == "detached-card" {
         builder = builder.always_on_top(true);
         if let Some(main_window) = app.get_webview_window("main") {
-            builder = builder.owner(&main_window).map_err(|error| error.to_string())?;
+            builder = builder
+                .owner(&main_window)
+                .map_err(|error| error.to_string())?;
         }
     }
     if !visible {
         builder = builder.visible(false);
     }
 
-    let window = builder
-        .build()
-        .map_err(|error| error.to_string())?;
+    let window = builder.build().map_err(|error| error.to_string())?;
     if kind == "detached-card" {
         enforce_detached_card_size(&window)?;
         if let Some((x, y)) = position {
@@ -142,6 +153,15 @@ pub fn hide_detached_card(app: &AppHandle, card_id: &str) -> Result<(), String> 
     Ok(())
 }
 
+pub fn show_main_window(app: &AppHandle) -> Result<(), String> {
+    let window = app
+        .get_webview_window("main")
+        .ok_or_else(|| "window not found: main".to_string())?;
+    prepare_native_window(&window);
+    window.show().map_err(|error| error.to_string())?;
+    window.set_focus().map_err(|error| error.to_string())
+}
+
 fn set_window_physical_position(window: &WebviewWindow, x: i32, y: i32) -> Result<(), String> {
     window
         .set_position(Position::Physical(PhysicalPosition::new(x, y)))
@@ -150,7 +170,9 @@ fn set_window_physical_position(window: &WebviewWindow, x: i32, y: i32) -> Resul
 
 fn enforce_detached_card_size(window: &WebviewWindow) -> Result<(), String> {
     let size = Size::Logical(LogicalSize::new(DETACHED_CARD_WIDTH, DETACHED_CARD_HEIGHT));
-    window.set_resizable(false).map_err(|error| error.to_string())?;
+    window
+        .set_resizable(false)
+        .map_err(|error| error.to_string())?;
     window.set_size(size).map_err(|error| error.to_string())
 }
 

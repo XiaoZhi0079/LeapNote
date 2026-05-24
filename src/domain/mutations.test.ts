@@ -5,22 +5,33 @@ import {
   createCard,
   createEdge,
   createNode,
+  createStageCardBlock,
   deleteEdge,
   deleteNode,
+  deleteStageCardBlock,
   dockCardAt,
   markCurrentNode,
+  markCurrentStageBlock,
   moveCardToTrash,
+  normalizeNoteHelperState,
   permanentlyDeleteAllTrashedCards,
   permanentlyDeleteTrashedCard,
   permanentlyDeleteTrashedCards,
   restoreAllTrashedCards,
   restoreCard,
+  saveBoardScene,
   searchCards,
+  completeCard,
+  restoreCompletedCard,
   updateCard,
   detachCard,
+  normalizeDetachedCardVisibility,
+  updateDetachedCardPosition,
   updateEdge,
+  updateStageCardBlock,
   updateNode
 } from './mutations';
+import { getActiveCards, getCompletedCards, getCurrentStageText, getSlotCardsInOrder } from './selectors';
 
 const now = '2026-05-13T12:00:00.000Z';
 
@@ -86,6 +97,65 @@ describe('domain mutations', () => {
     expect(updated.cards[0]?.sync.revision).toBe(2);
   });
 
+  test('moves completed cards out of active slot and search lists without deleting them', () => {
+    const first = createCard(createInitialState(), {
+      id: 'card_1',
+      title: '完成项',
+      goal: '已经完成的目标',
+      now
+    });
+    const second = createCard(first, {
+      id: 'card_2',
+      title: '进行项',
+      goal: '仍在推进的目标',
+      now
+    });
+
+    const completed = completeCard(second, 'card_1', '2026-05-21T09:00:00.000Z');
+
+    expect(completed.cards[0]).toMatchObject({
+      status: 'completed',
+      updatedAt: '2026-05-21T09:00:00.000Z',
+      sync: expect.objectContaining({
+        deletedAt: null,
+        revision: 2
+      })
+    });
+    expect(getActiveCards(completed).map((card) => card.id)).toEqual(['card_2']);
+    expect(getSlotCardsInOrder(completed).map((card) => card.id)).toEqual(['card_2']);
+    expect(searchCards(completed, '完成项')).toHaveLength(0);
+    expect(getCompletedCards(completed).map((card) => card.id)).toEqual(['card_1']);
+  });
+
+  test('restores completed cards back to active without touching deleted cards', () => {
+    const first = createCard(createInitialState(), {
+      id: 'card_1',
+      title: '已完成',
+      goal: '已完成',
+      now
+    });
+    const second = createCard(first, {
+      id: 'card_2',
+      title: '回收站',
+      goal: '回收站',
+      now
+    });
+    const completed = completeCard(second, 'card_1', '2026-05-21T09:00:00.000Z');
+    const trashed = moveCardToTrash(completed, 'card_2', '2026-05-21T09:05:00.000Z');
+
+    const restored = restoreCompletedCard(trashed, 'card_1', '2026-05-21T09:10:00.000Z');
+    const unchangedTrash = restoreCompletedCard(restored, 'card_2', '2026-05-21T09:15:00.000Z');
+
+    expect(restored.cards.find((card) => card.id === 'card_1')).toMatchObject({
+      status: 'active',
+      sync: expect.objectContaining({ deletedAt: null })
+    });
+    expect(unchangedTrash.cards.find((card) => card.id === 'card_2')).toMatchObject({
+      status: 'active',
+      sync: expect.objectContaining({ deletedAt: '2026-05-21T09:05:00.000Z' })
+    });
+  });
+
   test('detaches cards from the slot list without deleting them', () => {
     const state = createCard(createInitialState(), {
       id: 'card_1',
@@ -117,6 +187,23 @@ describe('domain mutations', () => {
     expect(detached.cards[0]).toMatchObject({
       id: 'card_1',
       placement: 'detached',
+      sortOrder: 4000
+    });
+  });
+
+  test('stores detached card position when detaching from the slot list', () => {
+    const state = {
+      cards: [cardFixture('card_1', 'A', 'slot', 4000)],
+      nodes: [],
+      edges: []
+    };
+
+    const detached = detachCard(state, 'card_1', '2026-05-16T13:00:00.000Z', { x: 320, y: 180 });
+
+    expect(detached.cards[0]).toMatchObject({
+      id: 'card_1',
+      placement: 'detached',
+      detachedPosition: { x: 320, y: 180 },
       sortOrder: 4000
     });
   });
@@ -158,6 +245,7 @@ describe('domain mutations', () => {
 
     expect(docked.cards.map((card) => card.id)).toEqual(['card_1', 'card_3', 'card_2']);
     expect(target?.placement).toBe('slot');
+    expect(target?.detachedPosition).toBeUndefined();
     expect(target?.sortOrder).toBeGreaterThan(1000);
     expect(target?.sortOrder).toBeLessThan(2000);
     expect(following).toMatchObject({
@@ -168,6 +256,85 @@ describe('domain mutations', () => {
         updatedAt: '2026-05-16T00:00:00.000Z'
       })
     });
+  });
+
+  test('updates detached card position without changing its placement', () => {
+    const state = {
+      cards: [
+        {
+          ...cardFixture('card_1', 'A', 'detached', 1000),
+          detachedPosition: { x: 100, y: 120 }
+        }
+      ],
+      nodes: [],
+      edges: []
+    };
+
+    const moved = updateDetachedCardPosition(state, 'card_1', { x: 460, y: 280 }, '2026-05-16T11:00:00.000Z');
+
+    expect(moved.cards[0]).toMatchObject({
+      id: 'card_1',
+      placement: 'detached',
+      detachedPosition: { x: 460, y: 280 }
+    });
+  });
+
+  test('recovers old detached cards without saved coordinates back to the slot list', () => {
+    const state = {
+      cards: [
+        cardFixture('card_1', 'A', 'slot', 1000),
+        cardFixture('card_2', 'B', 'detached', 2000),
+        {
+          ...cardFixture('card_3', 'C', 'detached', 3000),
+          detachedPosition: { x: 300, y: 220 }
+        }
+      ],
+      nodes: [],
+      edges: []
+    };
+
+    const normalized = normalizeDetachedCardVisibility(state);
+
+    expect(normalized.cards.find((card) => card.id === 'card_2')).toMatchObject({ placement: 'slot' });
+    expect(normalized.cards.find((card) => card.id === 'card_3')).toMatchObject({ placement: 'detached' });
+  });
+
+  test('normalizes legacy states without freeform board fields', () => {
+    const legacyState = {
+      cards: [
+        {
+          ...cardFixture('card_1', 'A', 'slot', 1000),
+          currentNodeId: 'node_1',
+          currentStageBlockId: undefined
+        }
+      ],
+      nodes: [
+        {
+          id: 'node_1',
+          cardId: 'card_1',
+          text: '旧阶段',
+          x: 120,
+          y: 80,
+          colorStatus: 'active',
+          createdAt: '2026-05-16T00:00:00.000Z',
+          updatedAt: '2026-05-16T00:00:00.000Z',
+          sync: {
+            deviceId: null,
+            revision: 1,
+            updatedAt: '2026-05-16T00:00:00.000Z',
+            deletedAt: null
+          }
+        }
+      ],
+      edges: []
+    } as unknown as NoteHelperState;
+
+    const normalized = normalizeNoteHelperState(legacyState);
+
+    expect(normalized.boardScenes).toEqual([]);
+    expect(normalized.stageBlocks).toEqual([]);
+    expect(normalized.cards[0]?.currentStageBlockId).toBeNull();
+    expect(getCurrentStageText(normalized, 'card_1')).toBe('旧阶段');
   });
 
   test('does not touch unaffected slot cards when docking another card', () => {
@@ -379,6 +546,125 @@ describe('domain mutations', () => {
     expect(current.nodes).toHaveLength(2);
     expect(current.edges[0]?.label).toBe('已通过');
     expect(current.cards[0]?.currentNodeId).toBe('node_2');
+  });
+
+  test('creates stage card blocks and marks one as current stage', () => {
+    const state = createCard(createInitialState(), {
+      id: 'card_1',
+      title: '目标',
+      goal: '目标',
+      now
+    });
+    const withStage = createStageCardBlock(state, {
+      id: 'stage_1',
+      cardId: 'card_1',
+      sceneElementId: 'element_1',
+      title: '整理需求',
+      x: 120,
+      y: 160,
+      now: '2026-05-20T00:01:00.000Z'
+    });
+    const current = markCurrentStageBlock(withStage, 'card_1', 'stage_1', '2026-05-20T00:02:00.000Z');
+
+    expect((current.stageBlocks ?? [])[0]).toMatchObject({
+      id: 'stage_1',
+      title: '整理需求',
+      note: '',
+      colorStatus: 'default',
+      x: 120,
+      y: 160
+    });
+    expect(current.cards[0]?.currentStageBlockId).toBe('stage_1');
+    expect(getCurrentStageText(current, 'card_1')).toBe('整理需求');
+  });
+
+  test('updates and deletes current stage card blocks', () => {
+    const withCard = createCard(createInitialState(), {
+      id: 'card_1',
+      title: '目标',
+      goal: '目标',
+      now
+    });
+    const withStage = createStageCardBlock(withCard, {
+      id: 'stage_1',
+      cardId: 'card_1',
+      sceneElementId: 'element_1',
+      title: '整理需求',
+      x: 120,
+      y: 160,
+      now
+    });
+    const current = markCurrentStageBlock(withStage, 'card_1', 'stage_1', now);
+    const updated = updateStageCardBlock(current, 'stage_1', {
+      title: '确认方案',
+      note: '把白板方向定下来',
+      colorStatus: 'active',
+      x: 220,
+      y: 260,
+      now: '2026-05-20T00:03:00.000Z'
+    });
+    const deleted = deleteStageCardBlock(updated, 'stage_1', '2026-05-20T00:04:00.000Z');
+
+    expect((updated.stageBlocks ?? [])[0]).toMatchObject({
+      title: '确认方案',
+      note: '把白板方向定下来',
+      colorStatus: 'active',
+      x: 220,
+      y: 260
+    });
+    expect(deleted.stageBlocks).toHaveLength(0);
+    expect(deleted.cards[0]?.currentStageBlockId).toBeNull();
+    expect(getCurrentStageText(deleted, 'card_1')).toBe('未设置当前阶段');
+  });
+
+  test('saves board scene data for a card', () => {
+    const withCard = createCard(createInitialState(), {
+      id: 'card_1',
+      title: '目标',
+      goal: '目标',
+      now
+    });
+    const scene = {
+      elements: [{ id: 'draw_1', type: 'freedraw', points: [[0, 0], [20, 20]] }],
+      appState: { zoom: 1.2 }
+    };
+
+    const saved = saveBoardScene(withCard, 'card_1', scene, '2026-05-20T00:05:00.000Z');
+
+    expect(saved.boardScenes ?? []).toHaveLength(1);
+    expect((saved.boardScenes ?? [])[0]).toMatchObject({
+      cardId: 'card_1',
+      sceneJson: scene,
+      updatedAt: '2026-05-20T00:05:00.000Z'
+    });
+  });
+
+  test('trashing and permanently deleting cards includes stage blocks and board scenes', () => {
+    const withCard = createCard(createInitialState(), {
+      id: 'card_1',
+      title: '目标',
+      goal: '目标',
+      now
+    });
+    const withStage = createStageCardBlock(withCard, {
+      id: 'stage_1',
+      cardId: 'card_1',
+      sceneElementId: 'element_1',
+      title: '整理需求',
+      x: 120,
+      y: 160,
+      now
+    });
+    const withScene = saveBoardScene(withStage, 'card_1', { elements: [] }, now);
+
+    const trashed = moveCardToTrash(withScene, 'card_1', '2026-05-20T00:06:00.000Z');
+    const purged = permanentlyDeleteTrashedCard(trashed, 'card_1');
+
+    expect((trashed.stageBlocks ?? [])[0]?.sync.deletedAt).toBe('2026-05-20T00:06:00.000Z');
+    expect((trashed.boardScenes ?? [])[0]?.sync.deletedAt).toBe('2026-05-20T00:06:00.000Z');
+    expect(purged.cards).toHaveLength(0);
+    expect(purged.stageBlocks).toHaveLength(0);
+    expect(purged.boardScenes).toHaveLength(0);
   });
 
   test('trashes and restores cards with related board data', () => {

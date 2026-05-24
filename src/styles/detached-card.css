@@ -20,20 +20,22 @@
   min-height: 54px;
   max-width: 292px;
   max-height: 54px;
-  background: rgba(189, 211, 210, 0.9);
-  border-color: rgba(15, 159, 147, 0.22);
   box-shadow: 0 18px 34px rgba(15, 23, 42, 0.2);
   transform: none;
   transition: none;
 }
 
-.detached-card:hover {
-  background: rgba(189, 211, 210, 0.94);
-}
-
 .detached-card .console-card-actions {
   opacity: 1;
   transform: translateX(0);
+}
+
+.detached-card .detached-card-color-palette {
+  top: 7px;
+  right: 84px;
+  z-index: 120;
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.18);
 }
 
 .detached-card .console-card-actions button.is-pinned {

@@ -26,4 +26,14 @@ describe('WindowShell', () => {
 
     expect(mocks.startDraggingCurrentWindow).toHaveBeenCalledTimes(1);
   });
+
+  test('does not render an unused maximize dot', () => {
+    render(
+      <WindowShell title="NoteHelper">
+        <main />
+      </WindowShell>
+    );
+
+    expect(document.querySelector('.dot-green')).not.toBeInTheDocument();
+  });
 });

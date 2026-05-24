@@ -4,6 +4,7 @@ import {
   emitDetachedCardDragMove,
   emitDetachedCardDockConfirm,
   emitDetachedCardDrop,
+  emitDetachedCardRecall,
   getCurrentWindowOuterPosition,
   getCursorScreenPosition,
   hideDetachedCard,
@@ -11,6 +12,7 @@ import {
   onDetachedCardDockConfirm,
   onDetachedCardDragMove,
   onDetachedCardDrop,
+  onDetachedCardRecall,
   openBoard,
   openDetachedCard,
   prepareDetachedCard,
@@ -89,20 +91,28 @@ describe('windowBridge browser fallback', () => {
     await expect(emitDetachedCardDockConfirm({ cardId: 'card_1' })).resolves.toBe(false);
   });
 
+  test('does not emit detached card recall events when Tauri is unavailable', async () => {
+    await expect(emitDetachedCardRecall({ cardId: 'card_1' })).resolves.toBe(false);
+  });
+
   test('returns no-op detached card event unlisteners when Tauri is unavailable', async () => {
     const onDragMove = vi.fn();
     const onDrop = vi.fn();
     const onDockConfirm = vi.fn();
+    const onRecall = vi.fn();
 
     const unlistenDragMove = await onDetachedCardDragMove(onDragMove);
     const unlistenDrop = await onDetachedCardDrop(onDrop);
     const unlistenDockConfirm = await onDetachedCardDockConfirm(onDockConfirm);
+    const unlistenRecall = await onDetachedCardRecall(onRecall);
 
     expect(unlistenDragMove()).toBeUndefined();
     expect(unlistenDrop()).toBeUndefined();
     expect(unlistenDockConfirm()).toBeUndefined();
+    expect(unlistenRecall()).toBeUndefined();
     expect(onDragMove).not.toHaveBeenCalled();
     expect(onDrop).not.toHaveBeenCalled();
     expect(onDockConfirm).not.toHaveBeenCalled();
+    expect(onRecall).not.toHaveBeenCalled();
   });
 });

@@ -6,6 +6,7 @@ import { DetachedCardWindow } from './DetachedCardWindow';
 
 const mocks = vi.hoisted(() => ({
   closeCurrentWindow: vi.fn(),
+  emitDetachedCardRecall: vi.fn(),
   emitDetachedCardDragMove: vi.fn(),
   emitDetachedCardDrop: vi.fn(),
   getCurrentWindowOuterPosition: vi.fn(),
@@ -20,6 +21,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../../app/windowBridge', () => ({
   closeCurrentWindow: mocks.closeCurrentWindow,
+  emitDetachedCardRecall: mocks.emitDetachedCardRecall,
   emitDetachedCardDragMove: mocks.emitDetachedCardDragMove,
   emitDetachedCardDrop: mocks.emitDetachedCardDrop,
   getCurrentWindowOuterPosition: mocks.getCurrentWindowOuterPosition,
@@ -114,10 +116,12 @@ describe('DetachedCardWindow', () => {
     expect(document.querySelector('.card-meta-row')).not.toBeInTheDocument();
     expect(document.querySelector('.detached-card-stage')).toBeInTheDocument();
     expect(document.querySelector('.detached-card-stage .console-card.detached-card')).toBeInTheDocument();
+    expect(document.querySelector('.detached-card-stage .console-card.detached-card')).toHaveClass('card-color-active');
 
     const detachedActions = document.querySelector('.console-card-actions') as HTMLElement;
     expect(within(detachedActions).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
       '置顶',
+      '选择卡片颜色',
       '打开画板',
       '收回'
     ]);
@@ -167,6 +171,13 @@ describe('DetachedCardWindow', () => {
       })
     );
     expect(Element.prototype.releasePointerCapture).toHaveBeenCalledWith(7);
+    await waitFor(() => {
+      const savedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
+      expect(savedState.cards[0]).toMatchObject({
+        id: 'card_1',
+        detachedPosition: { x: 140, y: 250 }
+      });
+    });
   });
 
   test('action button pointerdown does not start dragging', async () => {
@@ -226,16 +237,27 @@ describe('DetachedCardWindow', () => {
     expect(mocks.closeCurrentWindow).toHaveBeenCalledTimes(1);
   });
 
-  test('recall button docks the card back into the slot list before closing', async () => {
+  test('recall button asks the console to dock the card before closing', async () => {
     await renderDetachedCard();
 
     fireEvent.click(screen.getByRole('button', { name: '收回' }));
 
-    await waitFor(() => {
-      const savedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
-      expect(savedState.cards[0]).toMatchObject({ id: 'card_1', placement: 'slot' });
-    });
+    await waitFor(() => expect(mocks.emitDetachedCardRecall).toHaveBeenCalledWith({ cardId: 'card_1' }));
     expect(mocks.markCardRecalled).toHaveBeenCalledWith('card_1');
     expect(mocks.openConsole).toHaveBeenCalledTimes(1);
+    expect(mocks.closeCurrentWindow).not.toHaveBeenCalled();
+  });
+
+  test('changes card color from the detached card window', async () => {
+    const card = await renderDetachedCard();
+
+    fireEvent.click(screen.getByRole('button', { name: '选择卡片颜色' }));
+    fireEvent.click(screen.getByRole('button', { name: '卡片颜色：红色' }));
+
+    await waitFor(() => {
+      const savedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
+      expect(savedState.cards[0]).toMatchObject({ id: 'card_1', colorStatus: 'blocked' });
+    });
+    expect(card).toHaveClass('card-color-blocked');
   });
 });

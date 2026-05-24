@@ -1,4 +1,15 @@
-import type { BoardEdge, BoardNode, Card, CardStatus, ColorStatus, NoteHelperState, SyncMeta } from './types';
+import type {
+  BoardEdge,
+  BoardNode,
+  BoardScene,
+  Card,
+  CardStatus,
+  ColorStatus,
+  DetachedPosition,
+  NoteHelperState,
+  StageCardBlock,
+  SyncMeta
+} from './types';
 
 const syncMeta = (now: string): SyncMeta => ({
   deviceId: null,
@@ -24,7 +35,7 @@ const cardPlacement = (card: Card): 'slot' | 'detached' => card.placement ?? 'sl
 const orderedSlotCards = (cards: Card[]): Card[] =>
   cards
     .map((card, index) => ({ card, index }))
-    .filter(({ card }) => card.sync.deletedAt === null && cardPlacement(card) === 'slot')
+    .filter(({ card }) => card.sync.deletedAt === null && card.status !== 'completed' && cardPlacement(card) === 'slot')
     .sort((left, right) => cardSortOrder(left.card, left.index) - cardSortOrder(right.card, right.index))
     .map(({ card }) => card);
 
@@ -58,6 +69,8 @@ const nextCardSortOrder = (cards: Card[]): number =>
     : Math.max(...cards.map((card, index) => cardSortOrder(card, index))) + sortOrderStep;
 
 const retentionMs = 30 * 24 * 60 * 60 * 1000;
+const boardScenes = (state: NoteHelperState): BoardScene[] => state.boardScenes ?? [];
+const stageBlocks = (state: NoteHelperState): StageCardBlock[] => state.stageBlocks ?? [];
 
 export type CreateCardInput = {
   id: string;
@@ -78,6 +91,7 @@ export const createCard = (state: NoteHelperState, input: CreateCardInput): Note
     placement: 'slot',
     sortOrder: nextCardSortOrder(state.cards),
     currentNodeId: null,
+    currentStageBlockId: null,
     createdAt: input.now,
     updatedAt: input.now,
     sync: syncMeta(input.now)
@@ -89,7 +103,9 @@ export const createCard = (state: NoteHelperState, input: CreateCardInput): Note
 export const updateCard = (
   state: NoteHelperState,
   cardId: string,
-  input: Partial<Pick<Card, 'title' | 'goal' | 'status' | 'colorStatus' | 'currentNodeId'>> & { now: string }
+  input: Partial<Pick<Card, 'title' | 'goal' | 'status' | 'colorStatus' | 'currentNodeId' | 'currentStageBlockId'>> & {
+    now: string;
+  }
 ): NoteHelperState => ({
   ...state,
   cards: state.cards.map((card) =>
@@ -106,18 +122,66 @@ export const updateCard = (
   )
 });
 
-export const detachCard = (state: NoteHelperState, cardId: string, now: string): NoteHelperState => ({
+export const detachCard = (
+  state: NoteHelperState,
+  cardId: string,
+  now: string,
+  detachedPosition?: DetachedPosition
+): NoteHelperState => ({
   ...state,
   cards: state.cards.map((card) =>
     card.id === cardId
       ? {
           ...card,
           placement: 'detached',
+          ...(detachedPosition ? { detachedPosition } : {}),
           updatedAt: now,
           sync: touchSync(card.sync, now)
         }
       : card
   )
+});
+
+export const updateDetachedCardPosition = (
+  state: NoteHelperState,
+  cardId: string,
+  detachedPosition: DetachedPosition,
+  now: string
+): NoteHelperState => ({
+  ...state,
+  cards: state.cards.map((card) =>
+    card.id === cardId && card.sync.deletedAt === null
+      ? {
+          ...card,
+          placement: 'detached',
+          detachedPosition,
+          updatedAt: now,
+          sync: touchSync(card.sync, now)
+        }
+      : card
+  )
+});
+
+export const normalizeDetachedCardVisibility = (state: NoteHelperState): NoteHelperState => ({
+  ...state,
+  cards: state.cards.map((card) =>
+    card.sync.deletedAt === null && cardPlacement(card) === 'detached' && !card.detachedPosition
+      ? {
+          ...card,
+          placement: 'slot'
+        }
+      : card
+  )
+});
+
+export const normalizeNoteHelperState = (state: NoteHelperState): NoteHelperState => ({
+  ...state,
+  boardScenes: boardScenes(state),
+  stageBlocks: stageBlocks(state),
+  cards: state.cards.map((card) => ({
+    ...card,
+    currentStageBlockId: card.currentStageBlockId ?? null
+  }))
 });
 
 export const dockCardAt = (
@@ -137,11 +201,13 @@ export const dockCardAt = (
     const sortOrder = nextSlotOrder.get(card.id);
     if (sortOrder === undefined) return card;
     const placement = 'slot' as const;
-    const hasPersistedChange = cardPlacement(card) !== placement || card.sortOrder !== sortOrder;
+    const hasPersistedChange =
+      cardPlacement(card) !== placement || card.sortOrder !== sortOrder || card.detachedPosition !== undefined;
     if (!hasPersistedChange) return card;
+    const { detachedPosition: _detachedPosition, ...cardWithoutDetachedPosition } = card;
 
     return {
-      ...card,
+      ...cardWithoutDetachedPosition,
       placement,
       sortOrder,
       updatedAt: now,
@@ -160,12 +226,42 @@ export const dockCardAt = (
 
 export const searchCards = (state: NoteHelperState, query: string): Card[] => {
   const normalized = query.trim().toLowerCase();
-  const activeCards = state.cards.filter((card) => card.sync.deletedAt === null);
+  const activeCards = state.cards.filter((card) => card.sync.deletedAt === null && card.status !== 'completed');
   if (!normalized) return activeCards;
   return activeCards.filter(
     (card) => card.title.toLowerCase().includes(normalized) || card.goal.toLowerCase().includes(normalized)
   );
 };
+
+export const completeCard = (state: NoteHelperState, cardId: string, now: string): NoteHelperState => ({
+  ...state,
+  cards: state.cards.map((card) =>
+    card.id === cardId && card.sync.deletedAt === null
+      ? {
+          ...card,
+          status: 'completed',
+          updatedAt: now,
+          sync: touchSync(card.sync, now)
+        }
+      : card
+  )
+});
+
+export const restoreCompletedCard = (state: NoteHelperState, cardId: string, now: string): NoteHelperState => ({
+  ...state,
+  cards: state.cards.map((card) =>
+    card.id === cardId && card.sync.deletedAt === null && card.status === 'completed'
+      ? {
+          ...card,
+          status: 'active',
+          placement: 'slot',
+          detachedPosition: undefined,
+          updatedAt: now,
+          sync: touchSync(card.sync, now)
+        }
+      : card
+  )
+});
 
 export type CreateNodeInput = {
   id: string;
@@ -191,6 +287,170 @@ export const createNode = (state: NoteHelperState, input: CreateNodeInput): Note
   };
 
   return { ...state, nodes: [...state.nodes, node] };
+};
+
+export type CreateStageCardBlockInput = {
+  id: string;
+  cardId: string;
+  sceneElementId: string;
+  title: string;
+  x: number;
+  y: number;
+  now: string;
+  note?: string;
+  colorStatus?: ColorStatus;
+};
+
+export const createStageCardBlock = (
+  state: NoteHelperState,
+  input: CreateStageCardBlockInput
+): NoteHelperState => {
+  const stageBlock: StageCardBlock = {
+    id: input.id,
+    cardId: input.cardId,
+    sceneElementId: input.sceneElementId,
+    title: input.title.trim(),
+    note: input.note?.trim() ?? '',
+    x: input.x,
+    y: input.y,
+    colorStatus: input.colorStatus ?? 'default',
+    createdAt: input.now,
+    updatedAt: input.now,
+    sync: syncMeta(input.now)
+  };
+
+  return {
+    ...state,
+    stageBlocks: [...stageBlocks(state), stageBlock]
+  };
+};
+
+export const updateStageCardBlock = (
+  state: NoteHelperState,
+  stageBlockId: string,
+  input: Partial<Pick<StageCardBlock, 'title' | 'note' | 'x' | 'y' | 'colorStatus'>> & { now: string }
+): NoteHelperState => ({
+  ...state,
+  stageBlocks: stageBlocks(state).map((stageBlock) =>
+    stageBlock.id === stageBlockId
+      ? {
+          ...stageBlock,
+          ...input,
+          title: input.title?.trim() ?? stageBlock.title,
+          note: input.note?.trim() ?? stageBlock.note,
+          updatedAt: input.now,
+          sync: touchSync(stageBlock.sync, input.now)
+        }
+      : stageBlock
+  )
+});
+
+export const deleteStageCardBlock = (
+  state: NoteHelperState,
+  stageBlockId: string,
+  now: string
+): NoteHelperState => ({
+  ...state,
+  stageBlocks: stageBlocks(state).filter((stageBlock) => stageBlock.id !== stageBlockId),
+  cards: state.cards.map((card) =>
+    card.currentStageBlockId === stageBlockId
+      ? {
+          ...card,
+          currentStageBlockId: null,
+          updatedAt: now,
+          sync: touchSync(card.sync, now)
+        }
+      : card
+  )
+});
+
+export const markCurrentStageBlock = (
+  state: NoteHelperState,
+  cardId: string,
+  stageBlockId: string,
+  now: string
+): NoteHelperState => {
+  const stageBlock = stageBlocks(state).find(
+    (item) => item.id === stageBlockId && item.cardId === cardId && item.sync.deletedAt === null
+  );
+  if (!stageBlock) return state;
+  return updateCard(state, cardId, {
+    currentStageBlockId: stageBlockId,
+    now
+  });
+};
+
+export const saveBoardScene = (
+  state: NoteHelperState,
+  cardId: string,
+  sceneJson: unknown,
+  now: string
+): NoteHelperState => {
+  const existingScene = boardScenes(state).find((scene) => scene.cardId === cardId);
+  const nextScene: BoardScene = existingScene
+    ? {
+        ...existingScene,
+        sceneJson,
+        updatedAt: now,
+        sync: touchSync(existingScene.sync, now, null)
+      }
+    : {
+        cardId,
+        sceneJson,
+        updatedAt: now,
+        sync: syncMeta(now)
+      };
+
+  return {
+    ...state,
+    boardScenes: existingScene
+      ? boardScenes(state).map((scene) => (scene.cardId === cardId ? nextScene : scene))
+      : [...boardScenes(state), nextScene]
+  };
+};
+
+export const restoreBoardSnapshot = (
+  state: NoteHelperState,
+  input: {
+    cardId: string;
+    stageBlocks: StageCardBlock[];
+    currentStageBlockId: string | null;
+    sceneJson: unknown;
+    now: string;
+  }
+): NoteHelperState => {
+  const existingScene = boardScenes(state).find((scene) => scene.cardId === input.cardId);
+  const nextScene: BoardScene = existingScene
+    ? {
+        ...existingScene,
+        sceneJson: input.sceneJson,
+        updatedAt: input.now,
+        sync: touchSync(existingScene.sync, input.now, null)
+      }
+    : {
+        cardId: input.cardId,
+        sceneJson: input.sceneJson,
+        updatedAt: input.now,
+        sync: syncMeta(input.now)
+      };
+
+  return {
+    ...state,
+    cards: state.cards.map((card) =>
+      card.id === input.cardId
+        ? {
+            ...card,
+            currentStageBlockId: input.currentStageBlockId,
+            updatedAt: input.now,
+            sync: touchSync(card.sync, input.now)
+          }
+        : card
+    ),
+    stageBlocks: [...stageBlocks(state).filter((stageBlock) => stageBlock.cardId !== input.cardId), ...input.stageBlocks],
+    boardScenes: existingScene
+      ? boardScenes(state).map((scene) => (scene.cardId === input.cardId ? nextScene : scene))
+      : [...boardScenes(state), nextScene]
+  };
 };
 
 export const updateNode = (
@@ -275,6 +535,7 @@ export const deleteNode = (state: NoteHelperState, nodeId: string, now: string):
     : state.cards;
 
   return {
+    ...state,
     cards: nextCards,
     nodes: nextNodes,
     edges: nextEdges
@@ -298,6 +559,7 @@ export const markCurrentNode = (
   });
 
 export const moveCardToTrash = (state: NoteHelperState, cardId: string, now: string): NoteHelperState => ({
+  ...state,
   cards: state.cards.map((card) =>
     card.id === cardId ? { ...card, updatedAt: now, sync: touchSync(card.sync, now, now) } : card
   ),
@@ -306,10 +568,17 @@ export const moveCardToTrash = (state: NoteHelperState, cardId: string, now: str
   ),
   edges: state.edges.map((edge) =>
     edge.cardId === cardId ? { ...edge, updatedAt: now, sync: touchSync(edge.sync, now, now) } : edge
+  ),
+  stageBlocks: stageBlocks(state).map((stageBlock) =>
+    stageBlock.cardId === cardId ? { ...stageBlock, updatedAt: now, sync: touchSync(stageBlock.sync, now, now) } : stageBlock
+  ),
+  boardScenes: boardScenes(state).map((scene) =>
+    scene.cardId === cardId ? { ...scene, updatedAt: now, sync: touchSync(scene.sync, now, now) } : scene
   )
 });
 
 export const restoreCard = (state: NoteHelperState, cardId: string, now: string): NoteHelperState => ({
+  ...state,
   cards: state.cards.map((card) =>
     card.id === cardId ? { ...card, updatedAt: now, sync: touchSync(card.sync, now, null) } : card
   ),
@@ -318,10 +587,17 @@ export const restoreCard = (state: NoteHelperState, cardId: string, now: string)
   ),
   edges: state.edges.map((edge) =>
     edge.cardId === cardId ? { ...edge, updatedAt: now, sync: touchSync(edge.sync, now, null) } : edge
+  ),
+  stageBlocks: stageBlocks(state).map((stageBlock) =>
+    stageBlock.cardId === cardId ? { ...stageBlock, updatedAt: now, sync: touchSync(stageBlock.sync, now, null) } : stageBlock
+  ),
+  boardScenes: boardScenes(state).map((scene) =>
+    scene.cardId === cardId ? { ...scene, updatedAt: now, sync: touchSync(scene.sync, now, null) } : scene
   )
 });
 
 export const restoreAllTrashedCards = (state: NoteHelperState, now: string): NoteHelperState => ({
+  ...state,
   cards: state.cards.map((card) =>
     card.sync.deletedAt ? { ...card, updatedAt: now, sync: touchSync(card.sync, now, null) } : card
   ),
@@ -330,13 +606,22 @@ export const restoreAllTrashedCards = (state: NoteHelperState, now: string): Not
   ),
   edges: state.edges.map((edge) =>
     edge.sync.deletedAt ? { ...edge, updatedAt: now, sync: touchSync(edge.sync, now, null) } : edge
+  ),
+  stageBlocks: stageBlocks(state).map((stageBlock) =>
+    stageBlock.sync.deletedAt ? { ...stageBlock, updatedAt: now, sync: touchSync(stageBlock.sync, now, null) } : stageBlock
+  ),
+  boardScenes: boardScenes(state).map((scene) =>
+    scene.sync.deletedAt ? { ...scene, updatedAt: now, sync: touchSync(scene.sync, now, null) } : scene
   )
 });
 
 export const permanentlyDeleteTrashedCard = (state: NoteHelperState, cardId: string): NoteHelperState => ({
+  ...state,
   cards: state.cards.filter((card) => card.id !== cardId || card.sync.deletedAt === null),
   nodes: state.nodes.filter((node) => node.cardId !== cardId),
-  edges: state.edges.filter((edge) => edge.cardId !== cardId)
+  edges: state.edges.filter((edge) => edge.cardId !== cardId),
+  stageBlocks: stageBlocks(state).filter((stageBlock) => stageBlock.cardId !== cardId),
+  boardScenes: boardScenes(state).filter((scene) => scene.cardId !== cardId)
 });
 
 export const permanentlyDeleteAllTrashedCards = (state: NoteHelperState): NoteHelperState => {
@@ -345,9 +630,12 @@ export const permanentlyDeleteAllTrashedCards = (state: NoteHelperState): NoteHe
   );
 
   return {
+    ...state,
     cards: state.cards.filter((card) => !removableCardIds.has(card.id)),
     nodes: state.nodes.filter((node) => !removableCardIds.has(node.cardId)),
-    edges: state.edges.filter((edge) => !removableCardIds.has(edge.cardId))
+    edges: state.edges.filter((edge) => !removableCardIds.has(edge.cardId)),
+    stageBlocks: stageBlocks(state).filter((stageBlock) => !removableCardIds.has(stageBlock.cardId)),
+    boardScenes: boardScenes(state).filter((scene) => !removableCardIds.has(scene.cardId))
   };
 };
 
@@ -360,8 +648,11 @@ export const permanentlyDeleteTrashedCards = (state: NoteHelperState, now: strin
   );
 
   return {
+    ...state,
     cards: state.cards.filter((card) => !removableCardIds.has(card.id)),
     nodes: state.nodes.filter((node) => !removableCardIds.has(node.cardId)),
-    edges: state.edges.filter((edge) => !removableCardIds.has(edge.cardId))
+    edges: state.edges.filter((edge) => !removableCardIds.has(edge.cardId)),
+    stageBlocks: stageBlocks(state).filter((stageBlock) => !removableCardIds.has(stageBlock.cardId)),
+    boardScenes: boardScenes(state).filter((scene) => !removableCardIds.has(scene.cardId))
   };
 };

@@ -7,6 +7,7 @@ const DETACHED_CARD_WINDOW_FEATURES = 'width=292,height=54';
 const DETACHED_CARD_DRAG_MOVE_EVENT = 'notehelper:detached-card-drag-move';
 const DETACHED_CARD_DROP_EVENT = 'notehelper:detached-card-drop';
 const DETACHED_CARD_DOCK_CONFIRM_EVENT = 'notehelper:detached-card-dock-confirm';
+const DETACHED_CARD_RECALL_EVENT = 'notehelper:detached-card-recall';
 
 export type DetachedCardDragMovePayload = {
   cardId: string;
@@ -27,6 +28,7 @@ export type DetachedCardDropPayload = {
   height?: number;
 };
 export type DetachedCardDockConfirmPayload = { cardId: string };
+export type DetachedCardRecallPayload = { cardId: string };
 
 export const openDetachedCard = async (cardId: string): Promise<void> => {
   if (hasTauri()) {
@@ -100,12 +102,11 @@ export const openBoard = async (cardId: string): Promise<void> => {
 
 export const openConsole = async (): Promise<void> => {
   if (hasTauri()) {
-    await invoke('close_current_window');
+    await invoke('show_console_window');
     return;
   }
 
   if (window.opener) {
-    window.close();
     return;
   }
 
@@ -188,6 +189,13 @@ export const emitDetachedCardDockConfirm = async (payload: DetachedCardDockConfi
   return true;
 };
 
+export const emitDetachedCardRecall = async (payload: DetachedCardRecallPayload): Promise<boolean> => {
+  if (!hasTauri()) return false;
+
+  await emitTo('main', DETACHED_CARD_RECALL_EVENT, payload);
+  return true;
+};
+
 export const onDetachedCardDragMove = async (
   handler: (payload: DetachedCardDragMovePayload) => void
 ): Promise<() => void> => {
@@ -208,4 +216,12 @@ export const onDetachedCardDockConfirm = async (
   if (!hasTauri()) return () => undefined;
 
   return listen<DetachedCardDockConfirmPayload>(DETACHED_CARD_DOCK_CONFIRM_EVENT, (event) => handler(event.payload));
+};
+
+export const onDetachedCardRecall = async (
+  handler: (payload: DetachedCardRecallPayload) => void
+): Promise<() => void> => {
+  if (!hasTauri()) return () => undefined;
+
+  return listen<DetachedCardRecallPayload>(DETACHED_CARD_RECALL_EVENT, (event) => handler(event.payload));
 };

@@ -21,6 +21,7 @@ describe('rounded Tauri window surface', () => {
       permissions: string[];
     };
     const nativeWindows = readProjectFile('src-tauri/src/windows.rs');
+    const nativeCommands = readProjectFile('src-tauri/src/commands.rs');
     const windowBridge = readProjectFile('src/app/windowBridge.ts');
     const baseCss = readProjectFile('src/styles/base.css');
     const tokensCss = readProjectFile('src/styles/tokens.css');
@@ -48,6 +49,9 @@ describe('rounded Tauri window surface', () => {
     expect(capabilities.permissions).toContain('core:window:allow-start-dragging');
     expect(windowBridge).toContain("@tauri-apps/api/window");
     expect(windowBridge).toContain('getCurrentWindow().startDragging()');
+    expect(nativeCommands).toContain('show_console_window');
+    expect(nativeCommands).toContain('window.label() == "main"');
+    expect(nativeCommands).toContain('window.hide()');
 
     expect(baseCss).toContain('background: transparent');
     expect(baseCss).toContain('position: fixed');
@@ -64,11 +68,17 @@ describe('rounded Tauri window surface', () => {
     expect(readCssBlock(consoleCss, '.trash-card')).toContain('background: rgba(241, 245, 249, 0.52)');
     expect(readCssBlock(consoleCss, '.trash-bulk-actions')).toContain('grid-template-columns: 1fr 1fr');
     expect(consoleCss).not.toContain('.trash-dialog');
+    expect(readCssBlock(consoleCss, '.console-body')).toContain('min-height: 0');
+    expect(readCssBlock(consoleCss, '.card-list')).toContain('overflow-y: auto');
     expect(readCssBlock(consoleCss, '.console-card-actions')).toContain('align-self: center');
     expect(readCssBlock(consoleCss, '.console-card-actions')).toContain('align-items: center');
     expect(readCssBlock(consoleCss, '.console-card-actions button')).toContain('display: flex');
     expect(readCssBlock(consoleCss, '.console-card-actions button')).toContain('align-items: center');
     expect(readCssBlock(consoleCss, '.console-card-actions button')).toContain('justify-content: center');
+    expect(readCssBlock(consoleCss, '.card-color-palette')).toContain('z-index: 80');
+    expect(readCssBlock(consoleCss, '.console-card-actions .card-color-swatch')).toContain(
+      'background: var(--swatch-color)'
+    );
     expect(capabilities.windows).toContain('detached-card-*');
     expect(readCssBlock(consoleCss, '.console-card')).toContain('height: 54px');
     expect(readCssBlock(detachedCardCss, '.detached-card-stage')).toContain('background: transparent');

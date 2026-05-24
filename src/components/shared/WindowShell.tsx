@@ -22,7 +22,6 @@ export const WindowShell = ({
       <h1 data-tauri-drag-region>{title}</h1>
       <div className="window-dots">
         <button className="dot dot-yellow" type="button" aria-label="最小化" onClick={() => void minimizeCurrentWindow()} />
-        <span className="dot dot-green" aria-hidden="true" />
         <button className="dot dot-red" type="button" aria-label="关闭窗口" onClick={() => void closeCurrentWindow()} />
       </div>
     </header>

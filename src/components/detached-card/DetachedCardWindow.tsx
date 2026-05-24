@@ -1,10 +1,11 @@
-import { ArrowLeft, PanelTopOpen, Pin } from 'lucide-react';
+import { ArrowLeft, Palette, PanelTopOpen, Pin } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNoteHelperStore } from '../../app/NoteHelperStore';
 import {
   closeCurrentWindow,
   emitDetachedCardDragMove,
   emitDetachedCardDrop,
+  emitDetachedCardRecall,
   getCurrentWindowOuterPosition,
   getCursorScreenPosition,
   markCardRecalled,
@@ -14,7 +15,16 @@ import {
   openConsole,
   setAlwaysOnTop
 } from '../../app/windowBridge';
-import { getCurrentStageText, getSlotCardsInOrder } from '../../domain/selectors';
+import { getCurrentStageText, getTrackedStagePathText } from '../../domain/selectors';
+import type { ColorStatus } from '../../domain/types';
+
+const CARD_COLOR_OPTIONS: Array<{ status: ColorStatus; label: string }> = [
+  { status: 'default', label: '默认' },
+  { status: 'active', label: '青色' },
+  { status: 'pending', label: '黄色' },
+  { status: 'done', label: '绿色' },
+  { status: 'blocked', label: '红色' }
+];
 
 type DragState = {
   pointerId: number;
@@ -33,8 +43,9 @@ const getDraggedCardRect = (cursor: { x: number; y: number }, dragState: DragSta
 };
 
 export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
-  const { state, dockCardAtAction } = useNoteHelperStore();
+  const { state, updateCardAction, updateDetachedCardPositionAction } = useNoteHelperStore();
   const [isPinned, setIsPinned] = useState(false);
+  const [isColorPaletteOpen, setIsColorPaletteOpen] = useState(false);
   const dragStateRef = useRef<DragState | null>(null);
   const card = state.cards.find((item) => item.id === cardId);
 
@@ -61,11 +72,17 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
   if (!card) return <main className="detached-card-stage">未找到卡片</main>;
 
   const currentStage = getCurrentStageText(state, cardId);
+  const trackedStagePath = getTrackedStagePathText(state, cardId);
 
   const togglePin = async () => {
     const nextPinned = !isPinned;
     setIsPinned(nextPinned);
     await setAlwaysOnTop(nextPinned);
+  };
+
+  const chooseCardColor = (colorStatus: ColorStatus) => {
+    updateCardAction(card.id, card.title, card.goal, colorStatus);
+    setIsColorPaletteOpen(false);
   };
 
   const releasePointerCapture = (element: HTMLElement, pointerId: number) => {
@@ -114,6 +131,7 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
       }
 
       const rect = getDraggedCardRect(cursor, dragState, element);
+      updateDetachedCardPositionAction(cardId, { x: rect.left, y: rect.top });
       await emitDetachedCardDragMove({
         cardId,
         screenX: cursor.x,
@@ -142,6 +160,7 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
       if (!cursor) return;
 
       const rect = getDraggedCardRect(cursor, dragState, element);
+      updateDetachedCardPositionAction(cardId, { x: rect.left, y: rect.top });
       await emitDetachedCardDrop({
         cardId,
         screenX: cursor.x,
@@ -167,7 +186,7 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
   return (
     <main className="detached-card-stage">
       <article
-        className="console-card detached-card"
+        className={`console-card detached-card card-color-${card.colorStatus}`}
         onPointerDown={(event) => void startDrag(event)}
         onPointerMove={(event) => void moveDrag(event)}
         onPointerUp={(event) => void finishDrag(event)}
@@ -176,7 +195,10 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
         <span className={`status-dot status-${card.colorStatus}`} />
         <button className="console-card-text" type="button">
           <strong>{card.goal}</strong>
-          <span>当前阶段：{currentStage}</span>
+          <span>
+            当前阶段：{currentStage}
+            {trackedStagePath ? ` · 追踪链路：${trackedStagePath}` : ''}
+          </span>
         </button>
         <div className="console-card-actions">
           <button
@@ -187,6 +209,29 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
           >
             <Pin size={16} />
           </button>
+          <button
+            aria-label="选择卡片颜色"
+            aria-expanded={isColorPaletteOpen}
+            type="button"
+            onClick={() => setIsColorPaletteOpen((current) => !current)}
+          >
+            <Palette size={16} />
+          </button>
+          {isColorPaletteOpen && (
+            <div className="card-color-palette detached-card-color-palette" aria-label="卡片颜色">
+              {CARD_COLOR_OPTIONS.map((option) => (
+                <button
+                  aria-label={`卡片颜色：${option.label}`}
+                  className={`card-color-swatch card-color-swatch-${option.status} ${
+                    card.colorStatus === option.status ? 'is-active' : ''
+                  }`}
+                  key={option.status}
+                  type="button"
+                  onClick={() => chooseCardColor(option.status)}
+                />
+              ))}
+            </div>
+          )}
           <button aria-label="打开画板" type="button" onClick={() => void openBoard(card.id)}>
             <PanelTopOpen size={16} />
           </button>
@@ -194,9 +239,8 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
             aria-label="收回"
             type="button"
             onClick={() => {
-              dockCardAtAction(card.id, getSlotCardsInOrder(state).length);
               markCardRecalled(card.id);
-              void openConsole();
+              void Promise.resolve(openConsole()).then(() => emitDetachedCardRecall({ cardId: card.id }));
             }}
           >
             <ArrowLeft size={16} />

@@ -2,15 +2,21 @@
   display: flex;
   flex-direction: column;
   height: calc(100% - 36px);
+  min-height: 0;
   padding: 12px 13px 13px;
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(193, 207, 207, 0.06)),
     var(--color-window);
 }
 
+.console-toolbar-wrap {
+  position: relative;
+  z-index: 90;
+}
+
 .console-toolbar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 34px 34px;
+  grid-template-columns: minmax(0, 1fr) 34px 34px 34px;
   align-items: center;
   gap: 6px;
 }
@@ -42,6 +48,83 @@
 
 .trash-toggle-button {
   color: var(--color-text-muted);
+}
+
+.completed-toggle-button {
+  color: #15803d;
+}
+
+.quick-card-form {
+  position: absolute;
+  top: 39px;
+  right: 36px;
+  left: 18px;
+  z-index: 100;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 26px 26px;
+  align-items: center;
+  gap: 6px;
+  height: 54px;
+  padding: 8px 9px 8px 13px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 18px;
+  box-shadow:
+    0 12px 30px rgba(15, 23, 42, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.76);
+  animation: quick-card-pop 150ms ease both;
+}
+
+.quick-card-form::before {
+  position: absolute;
+  top: -7px;
+  right: 45px;
+  width: 12px;
+  height: 12px;
+  content: '';
+  background: rgba(255, 255, 255, 0.96);
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+  border-left: 1px solid rgba(148, 163, 184, 0.22);
+  transform: rotate(45deg);
+}
+
+.quick-card-form input {
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  color: var(--color-text-regular);
+  font-size: 13px;
+  font-weight: 650;
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+
+.quick-card-form input::placeholder {
+  color: rgba(100, 116, 139, 0.68);
+}
+
+.quick-card-form button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  font-size: 16px;
+  font-weight: 850;
+  line-height: 1;
+  border: 0;
+  border-radius: 999px;
+}
+
+.quick-card-confirm {
+  color: #fff;
+  background: var(--color-primary);
+}
+
+.quick-card-cancel {
+  color: rgba(71, 85, 105, 0.78);
+  background: rgba(226, 232, 240, 0.62);
 }
 
 .trash-toolbar {
@@ -88,8 +171,13 @@
 
 .card-list {
   display: grid;
+  align-content: start;
+  flex: 1;
   gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
   padding: 12px 0 8px;
+  scrollbar-gutter: stable;
 }
 
 .card-list.is-dock-over {
@@ -174,6 +262,7 @@
   color: var(--card-text-color);
   cursor: grab;
   position: relative;
+  z-index: 0;
   touch-action: none;
   transition:
     transform 170ms ease,
@@ -188,6 +277,11 @@
   --card-action-color: #0f766e;
   background: #2a8f85;
   border-color: rgba(8, 88, 80, 0.28);
+}
+
+.console-card.has-open-palette,
+.console-card:focus-within {
+  z-index: 60;
 }
 
 .console-card.card-color-pending {
@@ -238,6 +332,68 @@
   background: rgba(204, 232, 229, 0.92);
   border-color: rgba(20, 184, 166, 0.28);
   animation: recalled-card-pop 780ms cubic-bezier(0.18, 0.9, 0.24, 1);
+}
+
+.console-card.is-editing {
+  cursor: default;
+  filter: none;
+  box-shadow:
+    0 10px 24px rgba(15, 23, 42, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.inline-card-edit-form {
+  display: grid;
+  grid-column: 2 / 4;
+  grid-template-columns: minmax(0, 1fr) 26px 26px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 36px;
+  padding: 5px 6px 5px 10px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.62);
+  border-radius: 16px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.68);
+}
+
+.inline-card-edit-form input {
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  color: #172b2a;
+  font-size: 13px;
+  font-weight: 700;
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+
+.inline-card-edit-form input::placeholder {
+  color: rgba(71, 85, 105, 0.64);
+}
+
+.inline-card-edit-form button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  font-size: 16px;
+  font-weight: 850;
+  line-height: 1;
+  border: 0;
+  border-radius: 999px;
+}
+
+.inline-card-confirm {
+  color: #fff;
+  background: var(--color-primary);
+}
+
+.inline-card-cancel {
+  color: rgba(71, 85, 105, 0.78);
+  background: rgba(226, 232, 240, 0.7);
 }
 
 .console-card-text {
@@ -309,7 +465,7 @@
   position: absolute;
   top: 30px;
   right: 52px;
-  z-index: 4;
+  z-index: 80;
   display: flex;
   gap: 5px;
   padding: 6px;
@@ -320,6 +476,7 @@
 }
 
 .console-card-actions .card-color-swatch {
+  background: var(--swatch-color);
   flex: 0 0 18px;
   width: 18px;
   height: 18px;
@@ -336,23 +493,28 @@
 }
 
 .card-color-swatch-default {
-  background: #d6e1e0;
+  --swatch-color: #d6e1e0;
+  background: var(--swatch-color);
 }
 
 .card-color-swatch-active {
-  background: #2a8f85;
+  --swatch-color: #2a8f85;
+  background: var(--swatch-color);
 }
 
 .card-color-swatch-pending {
-  background: #f0cc62;
+  --swatch-color: #f0cc62;
+  background: var(--swatch-color);
 }
 
 .card-color-swatch-done {
-  background: #3f9b61;
+  --swatch-color: #3f9b61;
+  background: var(--swatch-color);
 }
 
 .card-color-swatch-blocked {
-  background: #c85b5b;
+  --swatch-color: #c85b5b;
+  background: var(--swatch-color);
 }
 
 .drag-card-ghost {
@@ -471,6 +633,14 @@
   color: #b91c1c;
 }
 
+.completed-card {
+  grid-template-columns: minmax(0, 1fr) 24px;
+}
+
+.completed-card .trash-card-actions button:last-child {
+  color: var(--color-primary);
+}
+
 .trash-bulk-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -510,8 +680,20 @@
   }
 }
 
+@keyframes quick-card-pop {
+  from {
+    opacity: 0;
+    transform: translate(18px, -6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .console-view {
+  .console-view,
+  .quick-card-form {
     animation: none;
   }
 }

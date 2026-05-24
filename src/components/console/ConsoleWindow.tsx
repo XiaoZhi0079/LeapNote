@@ -1,4 +1,4 @@
-import { ArrowLeft, Palette, PanelTopOpen, Pencil, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ClipboardCheck, Palette, PanelTopOpen, Pencil, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useNoteHelperStore } from '../../app/NoteHelperStore';
 import {
@@ -9,6 +9,7 @@ import {
   moveDetachedCardTo,
   onDetachedCardDragMove,
   onDetachedCardDrop,
+  onDetachedCardRecall,
   openBoard,
   openDetachedCard,
   openDetachedCardAt,
@@ -18,7 +19,7 @@ import {
   type DetachedCardDropPayload
 } from '../../app/windowBridge';
 import { searchCards } from '../../domain/mutations';
-import { getCurrentStageText, getSlotCardsInOrder } from '../../domain/selectors';
+import { getCompletedCards, getCurrentStageText, getSlotCardsInOrder, getTrackedStagePathText } from '../../domain/selectors';
 import type { ColorStatus } from '../../domain/types';
 import { WindowShell } from '../shared/WindowShell';
 
@@ -37,6 +38,7 @@ type CardDragState = {
   cardId: string;
   goal: string;
   currentStage: string;
+  trackedStagePath: string;
   colorStatus: ColorStatus;
   slotIndex: number;
   startX: number;
@@ -81,6 +83,8 @@ export const ConsoleWindow = () => {
     updateCardAction,
     detachCardAction,
     dockCardAtAction,
+    completeCardAction,
+    restoreCompletedCardAction,
     trashCardAction,
     restoreCardAction,
     restoreAllTrashedCardsAction,
@@ -92,6 +96,7 @@ export const ConsoleWindow = () => {
   const [draftGoal, setDraftGoal] = useState('');
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [isTrashView, setIsTrashView] = useState(false);
+  const [isCompletedView, setIsCompletedView] = useState(false);
   const [recalledCardId, setRecalledCardId] = useState<string | null>(null);
   const [dragState, setDragState] = useState<CardDragState | null>(null);
   const [dockDragState, setDockDragState] = useState<DockDragState | null>(null);
@@ -102,9 +107,9 @@ export const ConsoleWindow = () => {
   const dockDragStateRef = useRef<DockDragState | null>(null);
   const windowPhysicalOriginRef = useRef<{ x: number; y: number } | null>(null);
   const committedDetachedDragCardIdsRef = useRef<Set<string>>(new Set());
+  const restoredDetachedCardIdsRef = useRef<Set<string>>(new Set());
   const skipNextCardClickRef = useRef(false);
   const pendingCardOpenTimerRef = useRef<number | null>(null);
-  const editingCard = state.cards.find((card) => card.id === editingCardId);
   const slotCards = useMemo(() => getSlotCardsInOrder(state), [state]);
   const cards = useMemo(() => {
     const searchableCardIds = new Set(searchCards(state, query).map((card) => card.id));
@@ -113,11 +118,26 @@ export const ConsoleWindow = () => {
   const slotCardsRef = useRef(slotCards);
   const cardsRef = useRef(cards);
   const trashedCards = state.cards.filter((card) => card.sync.deletedAt !== null);
+  const completedCards = useMemo(() => getCompletedCards(state), [state]);
 
   useEffect(() => {
     slotCardsRef.current = slotCards;
     cardsRef.current = cards;
   }, [cards, slotCards]);
+
+  useEffect(() => {
+    state.cards.forEach((card) => {
+      if (
+        card.sync.deletedAt === null &&
+        card.placement === 'detached' &&
+        card.detachedPosition &&
+        !restoredDetachedCardIdsRef.current.has(card.id)
+      ) {
+        restoredDetachedCardIdsRef.current.add(card.id);
+        void openDetachedCardAt(card.id, card.detachedPosition.x, card.detachedPosition.y);
+      }
+    });
+  }, [state.cards]);
 
   useEffect(
     () => () => {
@@ -281,6 +301,15 @@ export const ConsoleWindow = () => {
       void emitDetachedCardDockConfirm({ cardId: payload.cardId });
     };
 
+    const handleRecall = (payload: { cardId: string }) => {
+      const recalledCard = state.cards.find((card) => card.id === payload.cardId);
+      if (!recalledCard || recalledCard.sync.deletedAt !== null) return;
+
+      dockCardAtAction(payload.cardId, slotCardsRef.current.length);
+      setNextDockDragState(null);
+      void emitDetachedCardDockConfirm({ cardId: payload.cardId });
+    };
+
     const handleTestDragMove = (event: Event) => {
       void handleDragMove((event as CustomEvent<DetachedCardDragMovePayload>).detail);
     };
@@ -291,6 +320,7 @@ export const ConsoleWindow = () => {
     let isMounted = true;
     let removeDragMoveBridgeListener: (() => void) | null = null;
     let removeDropBridgeListener: (() => void) | null = null;
+    let removeRecallBridgeListener: (() => void) | null = null;
 
     void getCurrentWindowOuterPosition().then((position) => {
       if (isMounted) windowPhysicalOriginRef.current = position;
@@ -303,6 +333,10 @@ export const ConsoleWindow = () => {
       if (isMounted) removeDropBridgeListener = removeListener;
       else removeListener();
     });
+    void onDetachedCardRecall(handleRecall).then((removeListener) => {
+      if (isMounted) removeRecallBridgeListener = removeListener;
+      else removeListener();
+    });
 
     window.addEventListener('notehelper:test-detached-card-drag-move', handleTestDragMove);
     window.addEventListener('notehelper:test-detached-card-drop', handleTestDrop);
@@ -311,6 +345,7 @@ export const ConsoleWindow = () => {
       isMounted = false;
       removeDragMoveBridgeListener?.();
       removeDropBridgeListener?.();
+      removeRecallBridgeListener?.();
       window.removeEventListener('notehelper:test-detached-card-drag-move', handleTestDragMove);
       window.removeEventListener('notehelper:test-detached-card-drop', handleTestDrop);
     };
@@ -351,15 +386,23 @@ export const ConsoleWindow = () => {
     card: (typeof cards)[number],
     index: number,
     currentStage: string,
+    trackedStagePath: string,
     event: React.PointerEvent<HTMLElement>
   ) => {
-    if (event.button > 0 || (event.target as HTMLElement).closest('.console-card-actions')) return;
+    if (
+      event.button > 0 ||
+      (event.target as HTMLElement).closest('.console-card-actions') ||
+      (event.target as HTMLElement).closest('.inline-card-edit-form')
+    ) {
+      return;
+    }
     event.currentTarget.setPointerCapture?.(event.pointerId);
     const rect = event.currentTarget.getBoundingClientRect();
     const nextDragState: CardDragState = {
       cardId: card.id,
       goal: card.goal,
       currentStage,
+      trackedStagePath,
       colorStatus: card.colorStatus,
       slotIndex: index,
       startX: event.clientX,
@@ -382,11 +425,19 @@ export const ConsoleWindow = () => {
   };
 
   const prepareCardWindowFromElement = (cardId: string, element: HTMLElement) => {
+    const position = getScreenPositionFromElement(element);
+    void prepareDetachedCard(cardId, position.x, position.y);
+  };
+
+  const getScreenPositionFromElement = (element: HTMLElement) => {
     const rect = element.getBoundingClientRect();
     const scale = windowPhysicalOriginRef.current ? window.devicePixelRatio : 1;
     const originX = windowPhysicalOriginRef.current?.x ?? window.screenX;
     const originY = windowPhysicalOriginRef.current?.y ?? window.screenY;
-    void prepareDetachedCard(cardId, originX + rect.left * scale, originY + rect.top * scale);
+    return {
+      x: originX + rect.left * scale,
+      y: originY + rect.top * scale
+    };
   };
 
   const getDetachedWindowPosition = async (drag: CardDragState) => {
@@ -538,17 +589,18 @@ export const ConsoleWindow = () => {
     } else if (completedDrag.isPastThreshold && !isInsideCardList) {
       skipNextCardClickRef.current = true;
       committedDetachedDragCardIdsRef.current.add(completedDrag.cardId);
-      detachCardAction(completedDrag.cardId);
-      if (completedDrag.detachedWindowPhase === 'open') {
-        committedDetachedDragCardIdsRef.current.delete(completedDrag.cardId);
-        void moveDetachedWindowForDrag(completedDrag);
-      } else if (completedDrag.detachedWindowPhase === 'none') {
-        committedDetachedDragCardIdsRef.current.delete(completedDrag.cardId);
-        void getDetachedWindowPosition(completedDrag).then((position) => {
+      restoredDetachedCardIdsRef.current.add(completedDrag.cardId);
+      void getDetachedWindowPosition(completedDrag).then((position) => {
+        detachCardAction(completedDrag.cardId, position ?? undefined);
+        if (completedDrag.detachedWindowPhase === 'open') {
+          committedDetachedDragCardIdsRef.current.delete(completedDrag.cardId);
+          if (position) void moveDetachedCardTo(completedDrag.cardId, position.x, position.y);
+        } else if (completedDrag.detachedWindowPhase === 'none') {
+          committedDetachedDragCardIdsRef.current.delete(completedDrag.cardId);
           if (position) void openDetachedCardAt(completedDrag.cardId, position.x, position.y);
           else void openDetachedCard(completedDrag.cardId);
-        });
-      }
+        }
+      });
     } else if (completedDrag.detachedWindowPhase !== 'none') {
       closeDetachedWindowForDrag(completedDrag);
     }
@@ -572,7 +624,7 @@ export const ConsoleWindow = () => {
     pendingCardOpenTimerRef.current = null;
   };
 
-  const openCardFromClick = (cardId: string) => {
+  const openCardFromClick = (cardId: string, sourceElement: HTMLElement | null) => {
     if (skipNextCardClickRef.current) {
       skipNextCardClickRef.current = false;
       return;
@@ -580,6 +632,15 @@ export const ConsoleWindow = () => {
     clearPendingCardOpen();
     pendingCardOpenTimerRef.current = window.setTimeout(() => {
       pendingCardOpenTimerRef.current = null;
+      if (sourceElement) {
+        const position = getScreenPositionFromElement(sourceElement);
+        restoredDetachedCardIdsRef.current.add(cardId);
+        detachCardAction(cardId, position);
+        void openDetachedCardAt(cardId, position.x, position.y);
+        return;
+      }
+
+      restoredDetachedCardIdsRef.current.add(cardId);
       detachCardAction(cardId);
       void openDetachedCard(cardId);
     }, 180);
@@ -599,53 +660,94 @@ export const ConsoleWindow = () => {
   return (
     <WindowShell title="NoteHelper" className="console-window">
       <main className="console-body">
-        {isTrashView ? (
+        {isTrashView || isCompletedView ? (
           <div className="trash-toolbar" aria-label="回收站导航">
             <button
               className="trash-back-button"
               type="button"
               aria-label="返回卡片列表"
-              onClick={() => setIsTrashView(false)}
+              onClick={() => {
+                setIsTrashView(false);
+                setIsCompletedView(false);
+              }}
             >
               <ArrowLeft size={15} />
               <span>返回</span>
             </button>
-            <h2>回收站</h2>
+            <h2>{isCompletedView ? '已完成' : '回收站'}</h2>
           </div>
         ) : (
-          <div className="console-toolbar">
-            <label className="search-box">
-              <Search size={16} />
-              <input
-                aria-label="搜索卡片"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="搜索卡片..."
-              />
-            </label>
-            <button
-              className="console-toolbar-button"
-              type="button"
-              aria-label="新增卡片"
-              onClick={() => {
-                setIsCreating(true);
-                setEditingCardId(null);
-                setDraftGoal('');
-              }}
-            >
-              <Plus size={15} />
-            </button>
-            <button
-              className="console-toolbar-button trash-toggle-button"
-              type="button"
-              aria-label="打开回收站"
-              onClick={() => {
-                cancelDraft();
-                setIsTrashView(true);
-              }}
-            >
-              <Trash2 size={14} />
-            </button>
+          <div className="console-toolbar-wrap">
+            <div className="console-toolbar">
+              <label className="search-box">
+                <Search size={16} />
+                <input
+                  aria-label="搜索卡片"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="搜索卡片..."
+                />
+              </label>
+              <button
+                className="console-toolbar-button"
+                type="button"
+                aria-label="新增卡片"
+                onClick={() => {
+                  setIsCreating(true);
+                  setEditingCardId(null);
+                  setDraftGoal('');
+                }}
+              >
+                <Plus size={15} />
+              </button>
+              <button
+                className="console-toolbar-button completed-toggle-button"
+                type="button"
+                aria-label="打开已完成卡片"
+                onClick={() => {
+                  cancelDraft();
+                  setIsTrashView(false);
+                  setIsCompletedView(true);
+                }}
+              >
+                <ClipboardCheck size={15} />
+              </button>
+              <button
+                className="console-toolbar-button trash-toggle-button"
+                type="button"
+                aria-label="打开回收站"
+                onClick={() => {
+                  cancelDraft();
+                  setIsCompletedView(false);
+                  setIsTrashView(true);
+                }}
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
+            {isCreating && (
+              <form
+                className="quick-card-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  saveDraft();
+                }}
+              >
+                <input
+                  aria-label="目标"
+                  autoFocus
+                  value={draftGoal}
+                  onChange={(event) => setDraftGoal(event.target.value)}
+                  placeholder="输入卡片标题..."
+                />
+                <button className="quick-card-confirm" type="submit" aria-label="保存">
+                  ✓
+                </button>
+                <button className="quick-card-cancel" type="button" aria-label="取消" onClick={cancelDraft}>
+                  ×
+                </button>
+              </form>
+            )}
           </div>
         )}
 
@@ -692,40 +794,39 @@ export const ConsoleWindow = () => {
               </button>
             </div>
           </section>
+        ) : isCompletedView ? (
+          <section className="console-view trash-view completed-view" aria-label="已完成列表">
+            <div className="inline-trash-list">
+              {completedCards.length === 0 && <p className="trash-empty">已完成为空</p>}
+              {completedCards.length > 0 &&
+                completedCards.map((card) => (
+                  <article className="trash-card completed-card" key={card.id}>
+                    <span>
+                      <strong>{card.goal}</strong>
+                      <em>完成于 {card.updatedAt.slice(0, 10)}</em>
+                    </span>
+                    <div className="trash-card-actions">
+                      <button
+                        type="button"
+                        aria-label="恢复为进行中"
+                        onClick={() => restoreCompletedCardAction(card.id)}
+                      >
+                        <RotateCcw size={14} />
+                      </button>
+                    </div>
+                  </article>
+                ))}
+            </div>
+          </section>
         ) : (
           <div
             className={`console-view card-list ${dockDragState?.isOver ? 'is-dock-over' : ''}`}
             ref={cardListRef}
           >
-            {(isCreating || editingCard) && (
-              <form
-                className="new-card-form"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (editingCard) saveEditing();
-                  else saveDraft();
-                }}
-              >
-                <label>
-                  目标
-                  <input
-                    aria-label="目标"
-                    autoFocus
-                    value={draftGoal}
-                    onChange={(event) => setDraftGoal(event.target.value)}
-                    placeholder="输入目标"
-                  />
-                </label>
-                <div>
-                  <button type="submit">保存</button>
-                  <button type="button" onClick={cancelDraft}>
-                    取消
-                  </button>
-                </div>
-              </form>
-            )}
             {cards.map((card, index) => {
               const currentStage = getCurrentStageText(state, card.id);
+              const trackedStagePath = getTrackedStagePathText(state, card.id);
+              const isEditingThisCard = editingCardId === card.id;
               return (
                 <Fragment key={card.id}>
                   {outboundPlaceholder && outboundPlaceholder.insertIndex === index && (
@@ -737,64 +838,99 @@ export const ConsoleWindow = () => {
                   <article
                     className={`console-card card-color-${card.colorStatus} ${
                       dragState?.cardId === card.id ? 'is-dragging-origin' : ''
-                    } ${recalledCardId === card.id ? 'is-recalled' : ''}`}
+                    } ${recalledCardId === card.id ? 'is-recalled' : ''} ${
+                      openColorPaletteCardId === card.id ? 'has-open-palette' : ''
+                    } ${isEditingThisCard ? 'is-editing' : ''}`}
                     onPointerEnter={(event) => prepareCardWindowFromElement(card.id, event.currentTarget)}
-                    onPointerDown={(event) => startCardDrag(card, index, currentStage, event)}
+                    onPointerDown={(event) => startCardDrag(card, index, currentStage, trackedStagePath, event)}
                     onPointerMove={moveCardDrag}
                     onPointerUp={finishCardDrag}
                     onPointerCancel={cancelCardDrag}
                   >
                     <span className={`status-dot status-${card.colorStatus}`} />
-                    <button
-                      className="console-card-text"
-                      type="button"
-                      onClick={(event) => {
-                        if (event.detail > 1) {
-                          clearPendingCardOpen();
-                          return;
-                        }
-                        openCardFromClick(card.id);
-                      }}
-                    >
-                      <strong>{card.goal}</strong>
-                      <span>当前阶段：{currentStage}</span>
-                    </button>
-                    <div className="console-card-actions">
-                      <button aria-label="修改目标" type="button" onClick={() => editCardFromDoubleClick(card.id)}>
-                        <Pencil size={15} />
-                      </button>
-                      <button
-                        aria-label="选择卡片颜色"
-                        aria-expanded={openColorPaletteCardId === card.id}
-                        type="button"
-                        onClick={() =>
-                          setOpenColorPaletteCardId((currentCardId) => (currentCardId === card.id ? null : card.id))
-                        }
+                    {isEditingThisCard ? (
+                      <form
+                        className="inline-card-edit-form"
+                        onPointerDown={(event) => event.stopPropagation()}
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          saveEditing();
+                        }}
                       >
-                        <Palette size={15} />
-                      </button>
-                      {openColorPaletteCardId === card.id && (
-                        <div className="card-color-palette" aria-label="卡片颜色">
-                          {CARD_COLOR_OPTIONS.map((option) => (
-                            <button
-                              aria-label={`卡片颜色：${option.label}`}
-                              className={`card-color-swatch card-color-swatch-${option.status} ${
-                                card.colorStatus === option.status ? 'is-active' : ''
-                              }`}
-                              key={option.status}
-                              type="button"
-                              onClick={() => chooseCardColor(card, option.status)}
-                            />
-                          ))}
+                        <input
+                          aria-label="目标"
+                          autoFocus
+                          value={draftGoal}
+                          onChange={(event) => setDraftGoal(event.target.value)}
+                          placeholder="输入卡片标题..."
+                        />
+                        <button className="inline-card-confirm" type="submit" aria-label="保存">
+                          ✓
+                        </button>
+                        <button className="inline-card-cancel" type="button" aria-label="取消" onClick={cancelDraft}>
+                          ×
+                        </button>
+                      </form>
+                    ) : (
+                      <>
+                        <button
+                          className="console-card-text"
+                          type="button"
+                          onClick={(event) => {
+                            if (event.detail > 1) {
+                              clearPendingCardOpen();
+                              return;
+                            }
+                            openCardFromClick(card.id, event.currentTarget.closest('.console-card'));
+                          }}
+                        >
+                          <strong>{card.goal}</strong>
+                          <span>
+                            当前阶段：{currentStage}
+                            {trackedStagePath ? ` · 追踪链路：${trackedStagePath}` : ''}
+                          </span>
+                        </button>
+                        <div className="console-card-actions">
+                          <button aria-label="修改目标" type="button" onClick={() => editCardFromDoubleClick(card.id)}>
+                            <Pencil size={15} />
+                          </button>
+                          <button
+                            aria-label="选择卡片颜色"
+                            aria-expanded={openColorPaletteCardId === card.id}
+                            type="button"
+                            onClick={() =>
+                              setOpenColorPaletteCardId((currentCardId) => (currentCardId === card.id ? null : card.id))
+                            }
+                          >
+                            <Palette size={15} />
+                          </button>
+                          {openColorPaletteCardId === card.id && (
+                            <div className="card-color-palette" aria-label="卡片颜色">
+                              {CARD_COLOR_OPTIONS.map((option) => (
+                                <button
+                                  aria-label={`卡片颜色：${option.label}`}
+                                  className={`card-color-swatch card-color-swatch-${option.status} ${
+                                    card.colorStatus === option.status ? 'is-active' : ''
+                                  }`}
+                                  key={option.status}
+                                  type="button"
+                                  onClick={() => chooseCardColor(card, option.status)}
+                                />
+                              ))}
+                            </div>
+                          )}
+                          <button aria-label="标记完成" type="button" onClick={() => completeCardAction(card.id)}>
+                            <CheckCircle2 size={16} />
+                          </button>
+                          <button aria-label="打开画板" type="button" onClick={() => void openBoard(card.id)}>
+                            <PanelTopOpen size={16} />
+                          </button>
+                          <button aria-label="删除卡片" type="button" onClick={() => trashCardAction(card.id)}>
+                            <Trash2 size={16} />
+                          </button>
                         </div>
-                      )}
-                      <button aria-label="打开画板" type="button" onClick={() => void openBoard(card.id)}>
-                        <PanelTopOpen size={16} />
-                      </button>
-                      <button aria-label="删除卡片" type="button" onClick={() => trashCardAction(card.id)}>
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
+                      </>
+                    )}
                   </article>
                 </Fragment>
               );
@@ -821,7 +957,10 @@ export const ConsoleWindow = () => {
             <span className={`status-dot status-${dragState.colorStatus}`} />
             <span className="console-card-text">
               <strong>{dragState.goal}</strong>
-              <span>当前阶段：{dragState.currentStage}</span>
+              <span>
+                当前阶段：{dragState.currentStage}
+                {dragState.trackedStagePath ? ` · 追踪链路：${dragState.trackedStagePath}` : ''}
+              </span>
             </span>
           </div>
         )}

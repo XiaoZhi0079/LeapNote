@@ -5,10 +5,12 @@ mod windows;
 use tauri::Manager;
 
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        .manage(tray::AppExitState::new())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_sql::Builder::default().build())
         .setup(|app| {
+            tray::setup_tray(app)?;
             if let Some(window) = app.get_webview_window("main") {
                 windows::prepare_native_window(&window);
             }
@@ -23,12 +25,26 @@ pub fn run() {
             commands::close_card_window,
             commands::hide_card_window,
             commands::open_board_window,
+            commands::show_console_window,
             commands::set_always_on_top,
             commands::set_current_window_always_on_top,
             commands::close_current_window,
             commands::minimize_current_window,
             commands::start_dragging_current_window
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running NoteHelper");
+        .build(tauri::generate_context!())
+        .expect("error while building NoteHelper");
+
+    app.run(|app_handle, event| {
+        if let tauri::RunEvent::ExitRequested { api, .. } = event {
+            let should_exit = app_handle
+                .try_state::<tray::AppExitState>()
+                .map(|exit_state| exit_state.should_exit())
+                .unwrap_or(false);
+
+            if !should_exit {
+                api.prevent_exit();
+            }
+        }
+    });
 }

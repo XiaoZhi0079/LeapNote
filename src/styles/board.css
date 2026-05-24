@@ -51,91 +51,6 @@
   font-weight: 700;
 }
 
-.canvas {
-  position: relative;
-  overflow: hidden;
-  background-color: #d7dedf;
-  background-image: radial-gradient(rgba(115, 130, 137, 0.16) 1px, transparent 1px);
-  background-size: 24px 24px;
-}
-
-.flow-card-node {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(82px, 1fr) auto;
-  align-items: center;
-  gap: 7px;
-  min-width: 120px;
-  min-height: 39px;
-  padding: 6px 8px 6px 12px;
-  background: rgba(255, 255, 255, 0.94);
-  border: 2px solid rgba(125, 221, 211, 0.72);
-  border-radius: 13px;
-  box-shadow: none;
-}
-
-.flow-card-node .current-badge {
-  position: absolute;
-  top: -9px;
-  right: 11px;
-  padding: 2px 6px;
-  color: #fff;
-  font-size: 10px;
-  font-weight: 800;
-  background: var(--color-primary);
-  border-radius: 6px;
-}
-
-.flow-card-node input {
-  min-width: 0;
-  color: var(--color-text);
-  font-size: 12px;
-  background: transparent;
-  border: 0;
-  outline: 0;
-}
-
-.flow-card-node button {
-  min-height: 22px;
-  padding: 0 7px;
-  color: var(--color-primary);
-  font-size: 10px;
-  font-weight: 800;
-  background: rgba(20, 184, 166, 0.12);
-  border: 0;
-  border-radius: 6px;
-}
-
-.flow-card-node.is-current {
-  border-color: var(--color-primary);
-  box-shadow: inset 0 0 0 1px rgba(15, 159, 147, 0.12);
-}
-
-.react-flow__handle.flow-node-handle {
-  width: 12px;
-  height: 12px;
-  background: #fff;
-  border: 3px solid var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.16);
-  transition:
-    box-shadow 140ms ease,
-    transform 140ms ease;
-}
-
-.flow-card-node:hover .flow-node-handle {
-  box-shadow: 0 0 0 5px rgba(20, 184, 166, 0.22);
-  transform: scale(1.08);
-}
-
-.react-flow__edge-textbg {
-  fill: rgba(255, 255, 255, 0.94);
-}
-
-.react-flow__edge-text {
-  fill: var(--color-text-muted);
-  font-size: 10px;
-}
-
 .status-border-blocked {
   border-color: #ef4444;
 }
@@ -148,94 +63,357 @@
   border-color: #34d399;
 }
 
-.edge-inspector {
-  position: absolute;
-  left: 15px;
-  bottom: 15px;
-  display: grid;
-  gap: 8px;
-  width: min(220px, calc(100% - 30px));
-  padding: 10px;
-  background: rgba(255, 255, 255, 0.94);
-  border: 1px solid rgba(125, 221, 211, 0.54);
-  border-radius: 10px;
+.freeform-board-body {
+  grid-template-rows: 46px 1fr;
 }
 
-.node-inspector {
-  position: absolute;
-  top: 59px;
-  right: 15px;
-  display: grid;
-  gap: 7px;
-  width: 174px;
-  padding: 10px;
-  background: rgba(255, 255, 255, 0.92);
-  border: 1px solid rgba(125, 221, 211, 0.54);
-  border-radius: 10px;
+.freeform-toolbar button {
+  flex: 0 0 auto;
 }
 
-.node-inspector strong {
-  color: var(--color-text);
-}
-
-.node-inspector label,
-.edge-inspector label {
-  display: grid;
-  gap: 3px;
+.pen-control {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   color: var(--color-text-muted);
   font-size: 10px;
-  font-weight: 700;
+  font-weight: 800;
 }
 
-.node-inspector input,
-.node-inspector select,
-.edge-inspector input,
-.edge-inspector select {
-  min-height: 23px;
-  padding: 0 7px;
-  color: var(--color-text-regular);
-  background: rgba(255, 255, 255, 0.76);
+.pen-control select,
+.pen-control input {
+  min-width: 0;
+}
+
+.pen-control select {
+  width: 66px;
+  height: 26px;
+  color: var(--color-text);
+  font-size: 11px;
+  background: rgba(248, 250, 252, 0.86);
   border: 1px solid rgba(13, 148, 136, 0.18);
   border-radius: 6px;
 }
 
-.node-inspector div {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
+.pen-width-control input {
+  width: 72px;
 }
 
-.node-inspector button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.pen-width-control em {
+  width: 15px;
+  color: var(--color-text-muted);
+  font-size: 10px;
+  font-style: normal;
+}
+
+.freeform-canvas {
+  position: relative;
+  overflow: hidden;
+  background-color: #eef5f4;
+  background-image: radial-gradient(rgba(15, 118, 110, 0.18) 1px, transparent 1px);
+  background-size: 28px 28px;
+  cursor: default;
+}
+
+.freeform-canvas.tool-draw {
+  cursor: crosshair;
+}
+
+.freeform-canvas.tool-erase {
+  cursor: cell;
+}
+
+.freeform-canvas.tool-arrow {
+  cursor: crosshair;
+}
+
+.freeform-canvas.tool-select {
+  cursor: grab;
+}
+
+.freeform-canvas.tool-select:active {
+  cursor: grabbing;
+}
+
+.board-card-anchor {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 4;
+  display: grid;
+  gap: 3px;
+  max-width: min(360px, calc(100% - 28px));
+  padding: 8px 10px;
+  color: var(--color-text);
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(13, 148, 136, 0.18);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+
+.board-card-anchor strong {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-card-anchor span {
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.freeform-world {
+  position: absolute;
+  inset: 0;
+  min-width: 1800px;
+  min-height: 1200px;
+  transform-origin: 0 0;
+}
+
+.freeform-strokes {
+  position: absolute;
+  inset: 0;
+  width: 1800px;
+  height: 1200px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.freeform-strokes.is-select-mode {
+  pointer-events: auto;
+}
+
+.freeform-arrow {
+  pointer-events: auto;
+}
+
+.freeform-arrow > line:not(.freeform-arrow-hit-target) {
+  pointer-events: none;
+}
+
+.freeform-arrow.is-selected > line:not(.freeform-arrow-hit-target) {
+  stroke: #ef4444;
+}
+
+.freeform-arrow-hit-target {
+  cursor: pointer;
+}
+
+.arrow-endpoint-handle {
+  fill: #fff;
+  stroke: #0f766e;
+  stroke-width: 2px;
+  cursor: grab;
+  pointer-events: all;
+}
+
+.arrow-endpoint-handle:hover {
+  fill: #ccfbf1;
+}
+
+.freeform-note,
+.stage-card-block {
+  position: absolute;
+  z-index: 2;
+}
+
+.freeform-note {
+  display: grid;
+  gap: 5px;
+  width: 170px;
+  padding: 8px;
+  background:
+    linear-gradient(135deg, rgba(120, 72, 28, 0.14), transparent 34%),
+    linear-gradient(8deg, #c69145, #e4b86a 52%, #b8742f);
+  border: 1px solid rgba(91, 52, 18, 0.32);
+  border-radius: 6px;
+  box-shadow:
+    inset 0 0 18px rgba(75, 42, 15, 0.12),
+    0 10px 22px rgba(67, 45, 21, 0.16);
+  cursor: grab;
+}
+
+.freeform-note.is-selected,
+.stage-card-block.is-selected {
+  outline: 3px solid rgba(239, 68, 68, 0.55);
+  outline-offset: 3px;
+}
+
+.freeform-note span,
+.stage-card-block label span {
+  color: #583312;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.freeform-note textarea {
+  min-height: 58px;
+  resize: none;
+  color: #3b2410;
+  font-size: 12px;
+  line-height: 1.35;
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+
+.note-connector {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  cursor: crosshair;
+  background: #6b3f16;
+  border: 3px solid #f4d088;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(107, 63, 22, 0.26);
+  transform: translateY(-50%);
+}
+
+.note-connector.is-left {
+  left: -7px;
+}
+
+.note-connector.is-right {
+  right: -7px;
+}
+
+.note-connector:hover {
+  background: #8a541f;
+  box-shadow: 0 0 0 5px rgba(138, 84, 31, 0.18);
+}
+
+.stage-card-block {
+  display: grid;
+  gap: 7px;
+  width: 210px;
+  padding: 10px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 2px solid rgba(13, 148, 136, 0.28);
+  border-radius: 8px;
+  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.1);
+  cursor: grab;
+}
+
+.stage-card-block.is-current {
+  border-color: var(--color-primary);
+  box-shadow:
+    0 12px 26px rgba(15, 23, 42, 0.1),
+    0 0 0 3px rgba(20, 184, 166, 0.15);
+}
+
+.stage-card-block.is-linked {
+  border-color: #0f766e;
+  box-shadow:
+    0 12px 26px rgba(15, 23, 42, 0.12),
+    0 0 0 3px rgba(13, 148, 136, 0.16);
+}
+
+.stage-card-block .current-badge {
+  position: absolute;
+  top: -10px;
+  right: 12px;
+  padding: 2px 7px;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  background: var(--color-primary);
+  border-radius: 6px;
+}
+
+.stage-card-connector {
+  position: absolute;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  cursor: crosshair;
+  background: #0f766e;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.28);
+  transform: translateY(-50%);
+}
+
+.stage-card-connector.is-left {
+  left: -8px;
+}
+
+.stage-card-connector.is-right {
+  right: -8px;
+}
+
+.stage-card-connector:hover {
+  background: #14b8a6;
+  box-shadow: 0 0 0 5px rgba(20, 184, 166, 0.2);
+}
+
+.stage-card-block label {
+  display: grid;
   gap: 4px;
-  min-height: 23px;
+}
+
+.stage-card-block input,
+.stage-card-block textarea,
+.stage-card-block select {
+  width: 100%;
+  min-width: 0;
+  color: var(--color-text);
+  background: rgba(248, 250, 252, 0.8);
+  border: 1px solid rgba(13, 148, 136, 0.16);
+  border-radius: 6px;
+  outline: 0;
+}
+
+.stage-card-block input {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.stage-card-block textarea {
+  min-height: 48px;
+  padding: 7px 8px;
+  resize: none;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.stage-card-footer {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.stage-card-footer select {
+  min-height: 25px;
+  padding: 0 6px;
+  font-size: 11px;
+}
+
+.stage-card-footer button {
+  display: grid;
+  place-items: center;
+  min-height: 25px;
+  padding: 0 8px;
   color: var(--color-primary);
+  font-size: 11px;
+  font-weight: 800;
   background: rgba(20, 184, 166, 0.12);
   border: 0;
   border-radius: 6px;
 }
 
-.node-inspector button:nth-child(2) {
-  color: #b91c1c;
-  background: rgba(239, 68, 68, 0.1);
+.stage-card-footer button:disabled {
+  color: #94a3b8;
+  cursor: not-allowed;
+  background: rgba(226, 232, 240, 0.62);
 }
 
-.edge-inspector strong {
-  color: var(--color-text);
-  font-weight: 800;
-}
-
-.edge-inspector button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-height: 24px;
-  color: #b91c1c;
-  background: rgba(239, 68, 68, 0.1);
-  border: 0;
-  border-radius: 6px;
-}
 

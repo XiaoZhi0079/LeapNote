@@ -6,22 +6,33 @@ import {
   createCard,
   createEdge,
   createNode,
+  createStageCardBlock,
+  completeCard,
   detachCard,
   deleteEdge,
   deleteNode,
+  deleteStageCardBlock,
   dockCardAt,
   markCurrentNode,
+  markCurrentStageBlock,
   moveCardToTrash,
+  normalizeDetachedCardVisibility,
+  normalizeNoteHelperState,
   permanentlyDeleteAllTrashedCards,
   permanentlyDeleteTrashedCard,
   permanentlyDeleteTrashedCards,
   restoreAllTrashedCards,
+  restoreBoardSnapshot,
   restoreCard,
+  restoreCompletedCard,
+  saveBoardScene,
   updateCard,
+  updateDetachedCardPosition,
   updateEdge,
-  updateNode
+  updateNode,
+  updateStageCardBlock
 } from '../domain/mutations';
-import type { ColorStatus } from '../domain/types';
+import type { ColorStatus, DetachedPosition } from '../domain/types';
 import type { NoteHelperRepository } from '../domain/repository';
 import { TauriSqliteRepository } from '../domain/tauriSqliteRepository';
 import type { NoteHelperState } from '../domain/types';
@@ -30,8 +41,11 @@ type StoreContextValue = {
   state: NoteHelperState;
   createCardAction(title: string, goal: string): string;
   updateCardAction(cardId: string, title: string, goal: string, colorStatus?: ColorStatus): void;
-  detachCardAction(cardId: string): void;
+  detachCardAction(cardId: string, detachedPosition?: DetachedPosition): void;
+  updateDetachedCardPositionAction(cardId: string, detachedPosition: DetachedPosition): void;
   dockCardAtAction(cardId: string, insertIndex: number): void;
+  completeCardAction(cardId: string): void;
+  restoreCompletedCardAction(cardId: string): void;
   trashCardAction(cardId: string): void;
   restoreCardAction(cardId: string): void;
   restoreAllTrashedCardsAction(): void;
@@ -45,6 +59,18 @@ type StoreContextValue = {
   updateEdgeAction(edgeId: string, label: string, colorStatus?: ColorStatus): void;
   deleteEdgeAction(edgeId: string): void;
   markCurrentNodeAction(cardId: string, nodeId: string): void;
+  createStageCardBlockAction(cardId: string, title: string, x: number, y: number): string;
+  updateStageCardBlockAction(
+    stageBlockId: string,
+    input: { title?: string; note?: string; x?: number; y?: number; colorStatus?: ColorStatus }
+  ): void;
+  deleteStageCardBlockAction(stageBlockId: string): void;
+  markCurrentStageBlockAction(cardId: string, stageBlockId: string): void;
+  saveBoardSceneAction(cardId: string, sceneJson: unknown): void;
+  restoreBoardSnapshotAction(
+    cardId: string,
+    input: { stageBlocks: NoteHelperState['stageBlocks']; currentStageBlockId: string | null; sceneJson: unknown }
+  ): void;
 };
 
 const StoreContext = createContext<StoreContextValue | null>(null);
@@ -54,6 +80,9 @@ const repositoryPromise: Promise<NoteHelperRepository> = hasTauri()
   : Promise.resolve(new BrowserLocalRepository());
 
 const now = () => new Date().toISOString();
+const statesMatch = (left: NoteHelperState, right: NoteHelperState) => JSON.stringify(left) === JSON.stringify(right);
+const normalizeLoadedState = (loadedState: NoteHelperState) =>
+  hasTauri() ? normalizeDetachedCardVisibility(normalizeNoteHelperState(loadedState)) : normalizeNoteHelperState(loadedState);
 
 export const NoteHelperStoreProvider = ({ children }: { children: React.ReactNode }) => {
   const [state, setState] = useState<NoteHelperState>(() => createInitialState());
@@ -64,9 +93,10 @@ export const NoteHelperStoreProvider = ({ children }: { children: React.ReactNod
     void repositoryPromise
       .then((repository) => repository.loadState())
       .then((loadedState) => {
-        skipNextSaveRef.current = true;
+        const nextState = normalizeLoadedState(loadedState);
+        skipNextSaveRef.current = statesMatch(loadedState, nextState);
         hasLoadedRef.current = true;
-        setState(loadedState);
+        setState(nextState);
       });
   }, []);
 
@@ -90,7 +120,10 @@ export const NoteHelperStoreProvider = ({ children }: { children: React.ReactNod
       if (revision && revision !== lastRevision) {
         lastRevision = revision;
         skipNextSaveRef.current = true;
-        setState(await repository.loadState());
+        const loadedState = await repository.loadState();
+        const nextState = normalizeLoadedState(loadedState);
+        skipNextSaveRef.current = statesMatch(loadedState, nextState);
+        setState(nextState);
       }
     };
 
@@ -122,11 +155,20 @@ export const NoteHelperStoreProvider = ({ children }: { children: React.ReactNod
       updateCardAction(cardId, title, goal, colorStatus) {
         setState((current) => updateCard(current, cardId, { title, goal, colorStatus, now: now() }));
       },
-      detachCardAction(cardId) {
-        setState((current) => detachCard(current, cardId, now()));
+      detachCardAction(cardId, detachedPosition) {
+        setState((current) => detachCard(current, cardId, now(), detachedPosition));
+      },
+      updateDetachedCardPositionAction(cardId, detachedPosition) {
+        setState((current) => updateDetachedCardPosition(current, cardId, detachedPosition, now()));
       },
       dockCardAtAction(cardId, insertIndex) {
         setState((current) => dockCardAt(current, cardId, insertIndex, now()));
+      },
+      completeCardAction(cardId) {
+        setState((current) => completeCard(current, cardId, now()));
+      },
+      restoreCompletedCardAction(cardId) {
+        setState((current) => restoreCompletedCard(current, cardId, now()));
       },
       trashCardAction(cardId) {
         setState((current) => moveCardToTrash(current, cardId, now()));
@@ -170,6 +212,45 @@ export const NoteHelperStoreProvider = ({ children }: { children: React.ReactNod
       },
       markCurrentNodeAction(cardId, nodeId) {
         setState((current) => markCurrentNode(current, cardId, nodeId, now()));
+      },
+      createStageCardBlockAction(cardId, title, x, y) {
+        const id = createId('stage');
+        const sceneElementId = createId('stage_element');
+        setState((current) =>
+          createStageCardBlock(current, {
+            id,
+            cardId,
+            sceneElementId,
+            title,
+            x,
+            y,
+            now: now()
+          })
+        );
+        return id;
+      },
+      updateStageCardBlockAction(stageBlockId, input) {
+        setState((current) => updateStageCardBlock(current, stageBlockId, { ...input, now: now() }));
+      },
+      deleteStageCardBlockAction(stageBlockId) {
+        setState((current) => deleteStageCardBlock(current, stageBlockId, now()));
+      },
+      markCurrentStageBlockAction(cardId, stageBlockId) {
+        setState((current) => markCurrentStageBlock(current, cardId, stageBlockId, now()));
+      },
+      saveBoardSceneAction(cardId, sceneJson) {
+        setState((current) => saveBoardScene(current, cardId, sceneJson, now()));
+      },
+      restoreBoardSnapshotAction(cardId, input) {
+        setState((current) =>
+          restoreBoardSnapshot(current, {
+            cardId,
+            stageBlocks: input.stageBlocks ?? [],
+            currentStageBlockId: input.currentStageBlockId,
+            sceneJson: input.sceneJson,
+            now: now()
+          })
+        );
       }
     }),
     [state]

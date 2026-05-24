@@ -61,6 +61,11 @@ pub async fn open_board_window(app: tauri::AppHandle, card_id: String) -> Result
 }
 
 #[tauri::command]
+pub async fn show_console_window(app: tauri::AppHandle) -> Result<(), String> {
+    windows::show_main_window(&app)
+}
+
+#[tauri::command]
 pub async fn set_always_on_top(
     app: tauri::AppHandle,
     label: String,
@@ -81,6 +86,10 @@ pub async fn set_current_window_always_on_top(
 
 #[tauri::command]
 pub async fn close_current_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() == "main" {
+        return window.hide().map_err(|error| error.to_string());
+    }
+
     window.close().map_err(|error| error.to_string())
 }
 

@@ -8,6 +8,7 @@ import {
   getCurrentWindowOuterPosition,
   hideDetachedCard,
   moveDetachedCardTo,
+  onDetachedCardRecall,
   openDetachedCardAt,
   prepareDetachedCard,
   showDetachedCardAt
@@ -24,6 +25,7 @@ vi.mock('../../app/windowBridge', async (importOriginal) => {
     getCurrentWindowOuterPosition: vi.fn(actual.getCurrentWindowOuterPosition),
     hideDetachedCard: vi.fn(actual.hideDetachedCard),
     moveDetachedCardTo: vi.fn(actual.moveDetachedCardTo),
+    onDetachedCardRecall: vi.fn(actual.onDetachedCardRecall),
     openDetachedCardAt: vi.fn(actual.openDetachedCardAt),
     prepareDetachedCard: vi.fn(actual.prepareDetachedCard),
     showDetachedCardAt: vi.fn(actual.showDetachedCardAt)
@@ -158,7 +160,7 @@ describe('ConsoleWindow', () => {
     await userEvent.click(screen.getByRole('button', { name: '保存' }));
 
     expect(screen.getByText('从空白开始')).toBeInTheDocument();
-    expect(screen.getByText('当前阶段：还没有当前阶段')).toBeInTheDocument();
+    expect(screen.getByText('当前阶段：未设置当前阶段')).toBeInTheDocument();
   });
 
   test('drags a compact console card out of the slot area as the same card', async () => {
@@ -186,7 +188,7 @@ describe('ConsoleWindow', () => {
 
     fireEvent.pointerMove(dragTarget, { pointerId: 1, clientX: 78, clientY: 22 });
     expect(document.querySelector('.drag-card-ghost')).toHaveTextContent('脱离插槽卡片');
-    expect(document.querySelector('.drag-card-ghost')).toHaveTextContent('当前阶段：还没有当前阶段');
+    expect(document.querySelector('.drag-card-ghost')).toHaveTextContent('当前阶段：未设置当前阶段');
     await waitFor(() => expect(document.querySelector('.outbound-placeholder')).toBeInTheDocument());
     await waitFor(() => expect(showDetachedCardAt).toHaveBeenCalledTimes(1));
     fireEvent.pointerUp(dragTarget, { pointerId: 1, clientX: 78, clientY: 22 });
@@ -415,6 +417,9 @@ describe('ConsoleWindow', () => {
     await userEvent.click(screen.getByRole('button', { name: '修改目标' }));
 
     expect(screen.getByLabelText('目标')).toHaveValue('图标修改目标');
+    expect(screen.queryByText('目标')).not.toBeInTheDocument();
+    expect(document.querySelector('.new-card-form')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('目标').closest('.console-card')).toBeInTheDocument();
   });
 
   test('keeps console cards neutral until hover instead of selecting the first card', async () => {
@@ -506,6 +511,36 @@ describe('ConsoleWindow', () => {
     expect(screen.getByRole('button', { name: '清空回收站' })).toBeInTheDocument();
   });
 
+  test('marks cards complete and shows them in a persistent completed view', async () => {
+    localStorage.clear();
+    render(
+      <NoteHelperStoreProvider>
+        <ConsoleWindow />
+      </NoteHelperStoreProvider>
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
+    await userEvent.type(screen.getByLabelText('目标'), '完成后归档');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+    await userEvent.click(screen.getByRole('button', { name: '标记完成' }));
+
+    expect(screen.queryByText('完成后归档')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: '打开已完成卡片' }));
+
+    expect(screen.getByRole('button', { name: '返回卡片列表' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '已完成' })).toBeInTheDocument();
+    expect(screen.getByText('完成后归档')).toBeInTheDocument();
+    expect(screen.getByText(/完成于/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '恢复为进行中' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '清空回收站' })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: '恢复为进行中' }));
+    expect(screen.getByText('已完成为空')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '返回卡片列表' }));
+    expect(screen.getByText('完成后归档')).toBeInTheDocument();
+  });
+
   test('places create and trash actions beside the search box without a bottom create area', async () => {
     localStorage.clear();
     render(
@@ -516,6 +551,7 @@ describe('ConsoleWindow', () => {
 
     expect(await screen.findByLabelText('搜索卡片')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '新增卡片' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '打开已完成卡片' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '打开回收站' })).toBeInTheDocument();
     expect(document.querySelector('.create-card-button')).not.toBeInTheDocument();
   });
@@ -553,6 +589,24 @@ describe('ConsoleWindow', () => {
       '第一个可搜索目标',
       '第二个可搜索目标'
     ]);
+  });
+
+  test('restores detached cards with saved screen coordinates when the console loads', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '控制台卡片', 'slot', 1000),
+        {
+          ...cardFixture('card_2', '恢复独立卡片', 'detached', 2000),
+          detachedPosition: { x: 420, y: 240 }
+        }
+      ],
+      nodes: [],
+      edges: []
+    });
+
+    await waitFor(() => expect(openDetachedCardAt).toHaveBeenCalledWith('card_2', 420, 240));
   });
 
   test('shows a dock placeholder when a detached card is dragged over the card list', async () => {
@@ -677,6 +731,33 @@ describe('ConsoleWindow', () => {
     await dispatchDetachedDrop({ cardId: 'card_2', screenX: 480, screenY: 490 });
 
     expect(await screen.findByText('确认拖回卡片')).toBeInTheDocument();
+    expect(emitDetachedCardDockConfirm).toHaveBeenCalledWith({ cardId: 'card_2' });
+  });
+
+  test('docks a recalled detached card from the console window', async () => {
+    let recallHandler: ((payload: { cardId: string }) => void) | undefined;
+    vi.mocked(onDetachedCardRecall).mockImplementation(async (handler) => {
+      recallHandler = handler;
+      return vi.fn();
+    });
+    vi.mocked(emitDetachedCardDockConfirm).mockClear();
+
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '控制台卡片', 'slot', 1000),
+        cardFixture('card_2', '待收回卡片', 'detached', 2000)
+      ],
+      nodes: [],
+      edges: []
+    });
+
+    await waitFor(() => expect(onDetachedCardRecall).toHaveBeenCalled());
+    await act(async () => {
+      recallHandler?.({ cardId: 'card_2' });
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(screen.getByText('待收回卡片')).toBeInTheDocument());
     expect(emitDetachedCardDockConfirm).toHaveBeenCalledWith({ cardId: 'card_2' });
   });
 
