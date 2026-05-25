@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import type { StageCardBlock } from '../../domain/types';
-import { findStageBlockAtPoint, pointDistanceToSegment, withStageConnections } from './boardGeometry';
+import {
+  findConnectableElementNearPoint,
+  findStageBlockAtPoint,
+  pointDistanceToSegment,
+  resolveFloatingArrowEndpoints,
+  withStageConnections
+} from './boardGeometry';
+import type { SceneNote } from './boardScene';
 
 const stage = (id: string, x: number, y: number): StageCardBlock => ({
   id,
@@ -47,6 +54,123 @@ describe('boardGeometry', () => {
         targetStageBlockId: 'stage_2'
       })
     );
+  });
+
+  test('finds connectable elements inside cards and just outside their rendered bounds', () => {
+    const stages = [stage('stage_1', 160, 160)];
+    const notes: SceneNote[] = [{ id: 'note_1', text: 'risk', x: 440, y: 220 }];
+
+    expect(findConnectableElementNearPoint(stages, notes, [200, 200])?.ref).toEqual({ kind: 'stage', id: 'stage_1', side: 'right' });
+    expect(findConnectableElementNearPoint(stages, notes, [430, 260])?.ref).toEqual({ kind: 'note', id: 'note_1', side: 'left' });
+    expect(findConnectableElementNearPoint(stages, notes, [20, 20])).toBeNull();
+  });
+
+  test('limits first stage elements to right-side connections', () => {
+    const stages = [stage('stage_1', 160, 160), stage('stage_2', 440, 160)];
+
+    expect(findConnectableElementNearPoint(stages, [], [150, 235])?.ref).toEqual({ kind: 'stage', id: 'stage_1', side: 'right' });
+    expect(findConnectableElementNearPoint(stages, [], [430, 235])?.ref).toEqual({ kind: 'stage', id: 'stage_2', side: 'left' });
+  });
+
+  test('allows notes, including the first note, to connect from all four sides', () => {
+    const notes: SceneNote[] = [{ id: 'note_1', text: 'first', x: 160, y: 380 }];
+
+    expect(findConnectableElementNearPoint([], notes, [150, 430])?.ref).toEqual({ kind: 'note', id: 'note_1', side: 'left' });
+    expect(findConnectableElementNearPoint([], notes, [340, 430])?.ref).toEqual({ kind: 'note', id: 'note_1', side: 'right' });
+    expect(findConnectableElementNearPoint([], notes, [245, 370])?.ref).toEqual({ kind: 'note', id: 'note_1', side: 'top' });
+    expect(findConnectableElementNearPoint([], notes, [245, 494])?.ref).toEqual({ kind: 'note', id: 'note_1', side: 'bottom' });
+  });
+
+  test('uses only horizontal connector sides even when the pointer is above or below an element', () => {
+    const stages = [stage('stage_1', 160, 160), stage('stage_2', 440, 160)];
+
+    expect(findConnectableElementNearPoint(stages, [], [545, 150])?.ref).toEqual({ kind: 'stage', id: 'stage_2', side: 'left' });
+    expect(findConnectableElementNearPoint(stages, [], [545, 320])?.ref).toEqual({ kind: 'stage', id: 'stage_2', side: 'left' });
+  });
+
+  test('resolves floating arrow endpoints on the nearest sides of connected elements', () => {
+    const stages = [stage('left', 160, 160), stage('right', 520, 200)];
+
+    expect(
+      resolveFloatingArrowEndpoints(stages, [], {
+        id: 'arrow_1',
+        start: [0, 0],
+        end: [0, 0],
+        color: '#0f766e',
+        width: 3,
+        tracked: true,
+        sourceRef: { kind: 'stage', id: 'left', side: 'right' },
+        targetRef: { kind: 'stage', id: 'right', side: 'left' }
+      })
+    ).toEqual({
+      start: [370, 235],
+      end: [520, 275]
+    });
+  });
+
+  test('keeps tracked stage arrows right-to-left after stage positions are visually reversed', () => {
+    const stages = [stage('later_visual_left', 160, 160), stage('source_visual_right', 520, 200)];
+
+    expect(
+      resolveFloatingArrowEndpoints(stages, [], {
+        id: 'arrow_1',
+        start: [0, 0],
+        end: [0, 0],
+        color: '#0f766e',
+        width: 3,
+        tracked: true,
+        sourceRef: { kind: 'stage', id: 'source_visual_right', side: 'right' },
+        targetRef: { kind: 'stage', id: 'later_visual_left', side: 'left' },
+        sourceStageBlockId: 'source_visual_right',
+        targetStageBlockId: 'later_visual_left'
+      })
+    ).toEqual({
+      start: [730, 275],
+      end: [160, 235]
+    });
+  });
+
+  test('normalizes legacy vertical endpoint refs to horizontal connector points', () => {
+    const stages = [stage('left', 160, 160), stage('right', 520, 200)];
+
+    expect(
+      resolveFloatingArrowEndpoints(stages, [], {
+        id: 'arrow_1',
+        start: [0, 0],
+        end: [0, 0],
+        color: '#0f766e',
+        width: 3,
+        tracked: true,
+        sourceRef: { kind: 'stage', id: 'left', side: 'bottom' },
+        targetRef: { kind: 'stage', id: 'right', side: 'top' }
+      })
+    ).toEqual({
+      start: [370, 235],
+      end: [520, 275]
+    });
+  });
+
+  test('resolves vertical endpoint refs on notes to top and bottom connector points', () => {
+    const notes: SceneNote[] = [
+      { id: 'top_note', text: 'top', x: 440, y: 220 },
+      { id: 'bottom_note', text: 'bottom', x: 440, y: 420 }
+    ];
+
+    expect(
+      resolveFloatingArrowEndpoints([], notes, {
+        id: 'arrow_1',
+        start: [0, 0],
+        end: [0, 0],
+        color: '#0f766e',
+        width: 3,
+        tracked: false,
+        sourceRef: { kind: 'note', id: 'top_note', side: 'bottom' },
+        targetRef: { kind: 'note', id: 'bottom_note', side: 'top' }
+      })
+    ).toEqual({
+      start: [525, 324],
+      end: [525, 420]
+    });
   });
 
   test('measures distance to a line segment', () => {

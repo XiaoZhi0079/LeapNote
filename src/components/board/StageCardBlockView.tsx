@@ -1,6 +1,5 @@
 import type { PointerEvent } from 'react';
 import type { ColorStatus, StageCardBlock } from '../../domain/types';
-import type { SceneConnectorSide } from './boardScene';
 
 const colorLabels: Array<{ colorStatus: ColorStatus; label: string }> = [
   { colorStatus: 'default', label: '默认' },
@@ -16,11 +15,11 @@ type StageCardBlockViewProps = {
   isArrowToolActive: boolean;
   isLinked: boolean;
   isSelected: boolean;
+  isArrowTarget: boolean;
   onSelect(stageBlockId: string): void;
   onUpdate(stageBlockId: string, input: { title?: string; note?: string; x?: number; y?: number; colorStatus?: ColorStatus }): void;
   onDragStart(stageBlockId: string, event: PointerEvent<HTMLElement>): void;
-  onConnectorPointerDown(stageBlockId: string, side: SceneConnectorSide, event: PointerEvent<HTMLButtonElement>): void;
-  onConnectorPointerUp(stageBlockId: string, side: SceneConnectorSide, event: PointerEvent<HTMLButtonElement>): void;
+  onArrowStart(stageBlockId: string, event: PointerEvent<HTMLElement>): void;
   onMarkCurrent(stageBlockId: string): void;
 };
 
@@ -30,41 +29,27 @@ export const StageCardBlockView = ({
   isArrowToolActive,
   isLinked,
   isSelected,
+  isArrowTarget,
   onSelect,
   onUpdate,
   onDragStart,
-  onConnectorPointerDown,
-  onConnectorPointerUp,
+  onArrowStart,
   onMarkCurrent
 }: StageCardBlockViewProps) => (
   <article
-    className={`stage-card-block status-border-${stageBlock.colorStatus} ${isCurrent ? 'is-current' : ''} ${isLinked ? 'is-linked' : ''} ${isSelected ? 'is-selected' : ''}`}
+    className={`stage-card-block status-border-${stageBlock.colorStatus} ${isCurrent ? 'is-current' : ''} ${isLinked ? 'is-linked' : ''} ${isSelected ? 'is-selected' : ''} ${isArrowTarget ? 'is-arrow-target' : ''}`}
     style={{ left: stageBlock.x, top: stageBlock.y }}
     onClick={() => onSelect(stageBlock.id)}
     onPointerDown={(event) => {
       if (event.target instanceof Element && event.target.closest('button, select')) return;
+      if (isArrowToolActive) {
+        onArrowStart(stageBlock.id, event);
+        return;
+      }
       onDragStart(stageBlock.id, event);
     }}
   >
     {isCurrent && <span className="current-badge">当前</span>}
-    {isArrowToolActive && (
-      <>
-        <button
-          type="button"
-          className="stage-card-connector is-left"
-          aria-label="阶段左连接点"
-          onPointerDown={(event) => onConnectorPointerDown(stageBlock.id, 'left', event)}
-          onPointerUp={(event) => onConnectorPointerUp(stageBlock.id, 'left', event)}
-        />
-        <button
-          type="button"
-          className="stage-card-connector is-right"
-          aria-label="阶段右连接点"
-          onPointerDown={(event) => onConnectorPointerDown(stageBlock.id, 'right', event)}
-          onPointerUp={(event) => onConnectorPointerUp(stageBlock.id, 'right', event)}
-        />
-      </>
-    )}
     <label>
       <span>阶段标题</span>
       <input

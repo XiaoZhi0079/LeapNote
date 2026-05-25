@@ -127,6 +127,11 @@
   cursor: crosshair;
 }
 
+.freeform-canvas.tool-arrow .stage-card-block,
+.freeform-canvas.tool-arrow .freeform-note {
+  cursor: crosshair;
+}
+
 .freeform-canvas.tool-select {
   cursor: grab;
 }
@@ -168,16 +173,11 @@
 .freeform-world {
   position: absolute;
   inset: 0;
-  min-width: 1800px;
-  min-height: 1200px;
   transform-origin: 0 0;
 }
 
 .freeform-strokes {
   position: absolute;
-  inset: 0;
-  width: 1800px;
-  height: 1200px;
   overflow: visible;
   pointer-events: none;
 }
@@ -190,69 +190,93 @@
   pointer-events: auto;
 }
 
-.freeform-arrow > line:not(.freeform-arrow-hit-target) {
+.freeform-arrow > path:not(.freeform-arrow-hit-target) {
   pointer-events: none;
-}
-
-.freeform-arrow.is-selected > line:not(.freeform-arrow-hit-target) {
-  stroke: #ef4444;
+  filter: drop-shadow(0 1px 2px rgba(56, 189, 248, 0.12));
 }
 
 .freeform-arrow-hit-target {
-  cursor: pointer;
-}
-
-.arrow-endpoint-handle {
-  fill: #fff;
-  stroke: #0f766e;
-  stroke-width: 2px;
   cursor: grab;
-  pointer-events: all;
 }
 
-.arrow-endpoint-handle:hover {
-  fill: #ccfbf1;
+.freeform-arrow.is-selected .freeform-arrow-hit-target {
+  cursor: grab;
+}
+
+.freeform-arrow-anchor {
+  cursor: grab;
+  filter: drop-shadow(0 1px 2px rgba(56, 189, 248, 0.18));
 }
 
 .freeform-note,
 .stage-card-block {
   position: absolute;
   z-index: 2;
+  box-sizing: border-box;
 }
 
 .freeform-note {
   display: grid;
-  gap: 5px;
+  gap: 7px;
   width: 170px;
-  padding: 8px;
+  min-height: 104px;
+  padding: 11px 12px;
+  color: #3f2a12;
   background:
-    linear-gradient(135deg, rgba(120, 72, 28, 0.14), transparent 34%),
-    linear-gradient(8deg, #c69145, #e4b86a 52%, #b8742f);
-  border: 1px solid rgba(91, 52, 18, 0.32);
-  border-radius: 6px;
+    linear-gradient(165deg, rgba(255, 255, 255, 0.58), transparent 42%),
+    repeating-linear-gradient(0deg, rgba(120, 53, 15, 0.045) 0 1px, transparent 1px 20px),
+    linear-gradient(180deg, #fee9a6 0%, #f6cf72 100%);
+  border: 1px solid rgba(120, 53, 15, 0.2);
+  border-radius: 4px 7px 6px 4px;
   box-shadow:
-    inset 0 0 18px rgba(75, 42, 15, 0.12),
-    0 10px 22px rgba(67, 45, 21, 0.16);
+    inset 0 1px 0 rgba(255, 255, 255, 0.52),
+    inset 0 -18px 28px rgba(120, 53, 15, 0.045),
+    0 9px 14px rgba(67, 45, 21, 0.12),
+    0 1px 2px rgba(67, 45, 21, 0.12);
   cursor: grab;
+}
+
+.freeform-note::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 22px;
+  height: 22px;
+  content: '';
+  background: linear-gradient(135deg, rgba(180, 83, 9, 0), rgba(120, 53, 15, 0.16));
+  border-radius: 7px 0 6px;
+  clip-path: polygon(100% 0, 100% 100%, 0 100%);
+  pointer-events: none;
 }
 
 .freeform-note.is-selected,
 .stage-card-block.is-selected {
-  outline: 3px solid rgba(239, 68, 68, 0.55);
+  outline: 3px solid rgba(37, 99, 235, 0.42);
   outline-offset: 3px;
+}
+
+.freeform-note.is-arrow-target,
+.stage-card-block.is-arrow-target {
+  outline: 3px solid rgba(245, 158, 11, 0.55);
+  outline-offset: 5px;
 }
 
 .freeform-note span,
 .stage-card-block label span {
-  color: #583312;
+  color: #667085;
   font-size: 10px;
   font-weight: 800;
+  letter-spacing: 0;
+}
+
+.freeform-note span {
+  color: rgba(79, 46, 14, 0.68);
 }
 
 .freeform-note textarea {
   min-height: 58px;
   resize: none;
-  color: #3b2410;
+  color: #3f2a12;
   font-size: 12px;
   line-height: 1.35;
   background: transparent;
@@ -260,96 +284,66 @@
   outline: 0;
 }
 
-.note-connector {
-  position: absolute;
-  top: 50%;
-  width: 14px;
-  height: 14px;
-  padding: 0;
-  cursor: crosshair;
-  background: #6b3f16;
-  border: 3px solid #f4d088;
-  border-radius: 50%;
-  box-shadow: 0 0 0 2px rgba(107, 63, 22, 0.26);
-  transform: translateY(-50%);
-}
-
-.note-connector.is-left {
-  left: -7px;
-}
-
-.note-connector.is-right {
-  right: -7px;
-}
-
-.note-connector:hover {
-  background: #8a541f;
-  box-shadow: 0 0 0 5px rgba(138, 84, 31, 0.18);
-}
-
 .stage-card-block {
   display: grid;
-  gap: 7px;
+  gap: 8px;
   width: 210px;
-  padding: 10px;
-  background: rgba(255, 255, 255, 0.94);
-  border: 2px solid rgba(13, 148, 136, 0.28);
-  border-radius: 8px;
-  box-shadow: 0 12px 26px rgba(15, 23, 42, 0.1);
+  min-height: 150px;
+  padding: 12px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(248, 250, 252, 0.98)),
+    #fff;
+  border: 1px solid rgba(100, 116, 139, 0.18);
+  border-top: 4px solid #64748b;
+  border-radius: 6px;
+  box-shadow:
+    0 9px 16px rgba(15, 23, 42, 0.09),
+    0 1px 2px rgba(15, 23, 42, 0.08);
   cursor: grab;
 }
 
 .stage-card-block.is-current {
-  border-color: var(--color-primary);
+  border-color: rgba(100, 116, 139, 0.18);
+  border-top-color: #2563eb;
   box-shadow:
-    0 12px 26px rgba(15, 23, 42, 0.1),
-    0 0 0 3px rgba(20, 184, 166, 0.15);
+    0 10px 18px rgba(15, 23, 42, 0.11),
+    0 0 0 3px rgba(37, 99, 235, 0.14);
 }
 
 .stage-card-block.is-linked {
-  border-color: #0f766e;
+  border-color: rgba(100, 116, 139, 0.18);
+  border-top-color: #0f766e;
   box-shadow:
-    0 12px 26px rgba(15, 23, 42, 0.12),
-    0 0 0 3px rgba(13, 148, 136, 0.16);
+    0 10px 18px rgba(15, 23, 42, 0.11),
+    0 0 0 3px rgba(13, 148, 136, 0.13);
+}
+
+.stage-card-block.status-border-active {
+  border-top-color: #2563eb;
+}
+
+.stage-card-block.status-border-pending {
+  border-top-color: #f59e0b;
+}
+
+.stage-card-block.status-border-done {
+  border-top-color: #10b981;
+}
+
+.stage-card-block.status-border-blocked {
+  border-top-color: #ef4444;
 }
 
 .stage-card-block .current-badge {
   position: absolute;
-  top: -10px;
-  right: 12px;
-  padding: 2px 7px;
+  top: 8px;
+  right: 9px;
+  padding: 2px 6px;
   color: #fff;
   font-size: 10px;
   font-weight: 800;
-  background: var(--color-primary);
-  border-radius: 6px;
-}
-
-.stage-card-connector {
-  position: absolute;
-  top: 50%;
-  width: 16px;
-  height: 16px;
-  padding: 0;
-  cursor: crosshair;
-  background: #0f766e;
-  border: 3px solid #fff;
-  border-radius: 50%;
-  box-shadow: 0 0 0 2px rgba(13, 148, 136, 0.28);
-  transform: translateY(-50%);
-}
-
-.stage-card-connector.is-left {
-  left: -8px;
-}
-
-.stage-card-connector.is-right {
-  right: -8px;
-}
-
-.stage-card-connector:hover {
-  background: #14b8a6;
-  box-shadow: 0 0 0 5px rgba(20, 184, 166, 0.2);
+  background: #2563eb;
+  border-radius: 5px;
 }
 
 .stage-card-block label {
@@ -363,8 +357,8 @@
   width: 100%;
   min-width: 0;
   color: var(--color-text);
-  background: rgba(248, 250, 252, 0.8);
-  border: 1px solid rgba(13, 148, 136, 0.16);
+  background: #f8fafc;
+  border: 1px solid rgba(100, 116, 139, 0.18);
   border-radius: 6px;
   outline: 0;
 }
@@ -372,7 +366,7 @@
 .stage-card-block input {
   min-height: 28px;
   padding: 0 8px;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 800;
 }
 
@@ -395,6 +389,7 @@
   min-height: 25px;
   padding: 0 6px;
   font-size: 11px;
+  background: #fff;
 }
 
 .stage-card-footer button {
@@ -402,10 +397,10 @@
   place-items: center;
   min-height: 25px;
   padding: 0 8px;
-  color: var(--color-primary);
+  color: #1d4ed8;
   font-size: 11px;
   font-weight: 800;
-  background: rgba(20, 184, 166, 0.12);
+  background: rgba(37, 99, 235, 0.1);
   border: 0;
   border-radius: 6px;
 }

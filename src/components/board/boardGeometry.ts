@@ -6,6 +6,122 @@ const stageBlockWidth = 210;
 const stageBlockHeight = 150;
 const noteWidth = 170;
 const noteHeight = 104;
+const connectionSnapRadius = 34;
+
+type ElementKind = SceneArrowEndpointRef['kind'];
+type ConnectorSide = SceneArrowEndpointRef['side'];
+type HorizontalConnectorSide = Extract<SceneArrowEndpointRef['side'], 'left' | 'right'>;
+type ElementBounds = {
+  kind: ElementKind;
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  isFirstOfKind: boolean;
+};
+type ConnectableElementHit = {
+  ref: SceneArrowEndpointRef;
+  distance: number;
+};
+
+const getStageBounds = (stageBlock: StageCardBlock, index = 0): ElementBounds => ({
+  kind: 'stage',
+  id: stageBlock.id,
+  x: stageBlock.x,
+  y: stageBlock.y,
+  width: stageBlockWidth,
+  height: stageBlockHeight,
+  isFirstOfKind: index === 0
+});
+
+const getNoteBounds = (note: SceneNote, index = 0): ElementBounds => ({
+  kind: 'note',
+  id: note.id,
+  x: note.x,
+  y: note.y,
+  width: noteWidth,
+  height: noteHeight,
+  isFirstOfKind: index === 0
+});
+
+const getElementBounds = (
+  stageBlocks: StageCardBlock[],
+  notes: SceneNote[],
+  ref: Pick<SceneArrowEndpointRef, 'kind' | 'id'>
+): ElementBounds | null => {
+  if (ref.kind === 'stage') {
+    const stageIndex = stageBlocks.findIndex((item) => item.id === ref.id);
+    return stageIndex >= 0 ? getStageBounds(stageBlocks[stageIndex], stageIndex) : null;
+  }
+  const noteIndex = notes.findIndex((item) => item.id === ref.id);
+  return noteIndex >= 0 ? getNoteBounds(notes[noteIndex], noteIndex) : null;
+};
+
+const boundsCenter = (bounds: ElementBounds): ScenePoint => [bounds.x + bounds.width / 2, bounds.y + bounds.height / 2];
+
+const distanceToBounds = (point: ScenePoint, bounds: ElementBounds) => {
+  const nearestX = Math.max(bounds.x, Math.min(point[0], bounds.x + bounds.width));
+  const nearestY = Math.max(bounds.y, Math.min(point[1], bounds.y + bounds.height));
+  return Math.hypot(point[0] - nearestX, point[1] - nearestY);
+};
+
+const horizontalSideTowardPoint = (bounds: ElementBounds, point: ScenePoint): HorizontalConnectorSide => {
+  const center = boundsCenter(bounds);
+  const dx = point[0] - center[0];
+  return dx > 0 ? 'right' : 'left';
+};
+
+const sideTowardPoint = (bounds: ElementBounds, point: ScenePoint): ConnectorSide => {
+  if (bounds.kind === 'stage') {
+    if (bounds.isFirstOfKind) return 'right';
+    return horizontalSideTowardPoint(bounds, point);
+  }
+  const center = boundsCenter(bounds);
+  const dx = point[0] - center[0];
+  const dy = point[1] - center[1];
+  if (Math.abs(dx) >= Math.abs(dy)) return dx > 0 ? 'right' : 'left';
+  return dy > 0 ? 'bottom' : 'top';
+};
+
+const normalizeStageSide = (
+  bounds: ElementBounds,
+  fallbackPoint: ScenePoint
+): HorizontalConnectorSide => {
+  if (bounds.isFirstOfKind) return 'right';
+  return horizontalSideTowardPoint(bounds, fallbackPoint);
+};
+
+const normalizeConnectorSide = (
+  bounds: ElementBounds,
+  side: SceneArrowEndpointRef['side'] | undefined,
+  fallbackPoint: ScenePoint
+): ConnectorSide => {
+  if (bounds.kind === 'stage') return normalizeStageSide(bounds, fallbackPoint);
+  return side ?? sideTowardPoint(bounds, fallbackPoint);
+};
+
+const pointOnBoundsSide = (bounds: ElementBounds, side: ConnectorSide): ScenePoint => {
+  if (side === 'left') return [bounds.x, bounds.y + bounds.height / 2];
+  if (side === 'right') return [bounds.x + bounds.width, bounds.y + bounds.height / 2];
+  if (side === 'top') return [bounds.x + bounds.width / 2, bounds.y];
+  return [bounds.x + bounds.width / 2, bounds.y + bounds.height];
+};
+
+export const getConnectableElementRefAtPoint = (
+  stageBlocks: StageCardBlock[],
+  notes: SceneNote[],
+  ref: Pick<SceneArrowEndpointRef, 'kind' | 'id'>,
+  point: ScenePoint
+): SceneArrowEndpointRef | null => {
+  const bounds = getElementBounds(stageBlocks, notes, ref);
+  if (!bounds) return null;
+  return {
+    kind: bounds.kind,
+    id: bounds.id,
+    side: sideTowardPoint(bounds, point)
+  };
+};
 
 export const findStageBlockAtPoint = (stageBlocks: StageCardBlock[], point: ScenePoint): StageCardBlock | undefined =>
   stageBlocks.find(
@@ -16,15 +132,41 @@ export const findStageBlockAtPoint = (stageBlocks: StageCardBlock[], point: Scen
       point[1] <= stageBlock.y + stageBlockHeight
   );
 
-export const getStageConnectorPoint = (stageBlock: StageCardBlock, side: SceneArrowEndpointRef['side']): ScenePoint => [
-  side === 'left' ? stageBlock.x : stageBlock.x + stageBlockWidth,
-  stageBlock.y + stageBlockHeight / 2
-];
+export const findConnectableElementNearPoint = (
+  stageBlocks: StageCardBlock[],
+  notes: SceneNote[],
+  point: ScenePoint,
+  excludedRef?: Pick<SceneArrowEndpointRef, 'kind' | 'id'>
+): ConnectableElementHit | null => {
+  const candidates = [
+    ...stageBlocks.map(getStageBounds),
+    ...notes.map(getNoteBounds)
+  ].filter((bounds) => bounds.kind !== excludedRef?.kind || bounds.id !== excludedRef.id);
 
-export const getNoteConnectorPoint = (note: SceneNote, side: SceneArrowEndpointRef['side']): ScenePoint => [
-  side === 'left' ? note.x : note.x + noteWidth,
-  note.y + noteHeight / 2
-];
+  return candidates.reduce<ConnectableElementHit | null>((best, bounds) => {
+    const distance = distanceToBounds(point, bounds);
+    if (distance > connectionSnapRadius) return best;
+    if (best && best.distance <= distance) return best;
+    return {
+      ref: {
+        kind: bounds.kind,
+        id: bounds.id,
+        side: sideTowardPoint(bounds, point)
+      },
+      distance
+    };
+  }, null);
+};
+
+export const getStageConnectorPoint = (stageBlock: StageCardBlock, side: SceneArrowEndpointRef['side']): ScenePoint => {
+  const bounds = getStageBounds(stageBlock);
+  return pointOnBoundsSide(bounds, normalizeConnectorSide(bounds, side, boundsCenter(bounds)));
+};
+
+export const getNoteConnectorPoint = (note: SceneNote, side: SceneArrowEndpointRef['side']): ScenePoint => {
+  const bounds = getNoteBounds(note);
+  return pointOnBoundsSide(bounds, normalizeConnectorSide(bounds, side, boundsCenter(bounds)));
+};
 
 export const resolveArrowEndpointRef = (
   stageBlocks: StageCardBlock[],
@@ -32,11 +174,54 @@ export const resolveArrowEndpointRef = (
   ref: SceneArrowEndpointRef
 ): ScenePoint | null => {
   if (ref.kind === 'stage') {
-    const stageBlock = stageBlocks.find((item) => item.id === ref.id);
-    return stageBlock ? getStageConnectorPoint(stageBlock, ref.side) : null;
+    const bounds = getElementBounds(stageBlocks, notes, ref);
+    return bounds ? pointOnBoundsSide(bounds, normalizeConnectorSide(bounds, ref.side, boundsCenter(bounds))) : null;
   }
-  const note = notes.find((item) => item.id === ref.id);
-  return note ? getNoteConnectorPoint(note, ref.side) : null;
+  const bounds = getElementBounds(stageBlocks, notes, ref);
+  return bounds ? pointOnBoundsSide(bounds, normalizeConnectorSide(bounds, ref.side, boundsCenter(bounds))) : null;
+};
+
+export const resolveFloatingArrowEndpoints = (
+  stageBlocks: StageCardBlock[],
+  notes: SceneNote[],
+  arrow: SceneArrow
+): { start: ScenePoint; end: ScenePoint } | null => {
+  const sourceBounds = arrow.sourceRef ? getElementBounds(stageBlocks, notes, arrow.sourceRef) : null;
+  const targetBounds = arrow.targetRef ? getElementBounds(stageBlocks, notes, arrow.targetRef) : null;
+
+  if (sourceBounds && targetBounds) {
+    if (sourceBounds.kind === 'stage' && targetBounds.kind === 'stage' && arrow.tracked) {
+      return {
+        start: pointOnBoundsSide(sourceBounds, 'right'),
+        end: pointOnBoundsSide(targetBounds, 'left')
+      };
+    }
+    const sourceCenter = boundsCenter(sourceBounds);
+    const targetCenter = boundsCenter(targetBounds);
+    return {
+      start: pointOnBoundsSide(
+        sourceBounds,
+        normalizeConnectorSide(sourceBounds, arrow.sourceRef?.side, targetCenter)
+      ),
+      end: pointOnBoundsSide(targetBounds, normalizeConnectorSide(targetBounds, arrow.targetRef?.side, sourceCenter))
+    };
+  }
+
+  if (sourceBounds) {
+    return {
+      start: pointOnBoundsSide(sourceBounds, normalizeConnectorSide(sourceBounds, arrow.sourceRef?.side, arrow.end)),
+      end: arrow.end
+    };
+  }
+
+  if (targetBounds) {
+    return {
+      start: arrow.start,
+      end: pointOnBoundsSide(targetBounds, normalizeConnectorSide(targetBounds, arrow.targetRef?.side, arrow.start))
+    };
+  }
+
+  return null;
 };
 
 export const withStageConnections = (stageBlocks: StageCardBlock[], arrow: SceneArrow): SceneArrow => {
@@ -45,6 +230,8 @@ export const withStageConnections = (stageBlocks: StageCardBlock[], arrow: Scene
     return {
       ...arrow,
       tracked: isTrackedStageArrow,
+      sourceRef: isTrackedStageArrow && arrow.sourceRef ? { ...arrow.sourceRef, side: 'right' } : arrow.sourceRef,
+      targetRef: isTrackedStageArrow && arrow.targetRef ? { ...arrow.targetRef, side: 'left' } : arrow.targetRef,
       sourceStageBlockId: isTrackedStageArrow ? arrow.sourceRef?.id : undefined,
       targetStageBlockId: isTrackedStageArrow ? arrow.targetRef?.id : undefined
     };
@@ -55,6 +242,8 @@ export const withStageConnections = (stageBlocks: StageCardBlock[], arrow: Scene
   return {
     ...arrow,
     tracked: isTrackedStageArrow,
+    sourceRef: isTrackedStageArrow && sourceStage ? { kind: 'stage', id: sourceStage.id, side: 'right' } : arrow.sourceRef,
+    targetRef: isTrackedStageArrow && targetStage ? { kind: 'stage', id: targetStage.id, side: 'left' } : arrow.targetRef,
     sourceStageBlockId: isTrackedStageArrow ? sourceStage?.id : undefined,
     targetStageBlockId: isTrackedStageArrow ? targetStage?.id : undefined
   };

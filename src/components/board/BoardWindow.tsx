@@ -9,9 +9,10 @@ import {
 import { useNoteHelperStore } from '../../app/NoteHelperStore';
 import { WindowShell } from '../shared/WindowShell';
 import {
-  getStageConnectorPoint as getStageBlockConnectorPoint,
+  getConnectableElementRefAtPoint,
+  findConnectableElementNearPoint,
   pointDistanceToSegment,
-  resolveArrowEndpointRef,
+  resolveFloatingArrowEndpoints,
   splitStrokeAtPoint,
   withStageConnections
 } from './boardGeometry';
@@ -31,10 +32,15 @@ import { BoardToolbar } from './BoardToolbar';
 import { FreeformNote } from './FreeformNote';
 import { StageCardBlockView } from './StageCardBlockView';
 
-const worldWidth = 1800;
-const worldHeight = 1200;
+const virtualCanvasMin = -100000;
+const virtualCanvasSize = 200000;
+const gridBaseSize = 28;
 const stageBlockWidth = 210;
 const stageBlockHeight = 150;
+const connectorColor = '#38bdf8';
+const connectorWidth = 2;
+const connectorGap = 10;
+const connectorAnchorRadius = 4;
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 type BoardElementSelection = { kind: 'arrow' | 'stage' | 'note'; id: string };
@@ -43,9 +49,52 @@ const isInteractiveTarget = (target: EventTarget | null) =>
   target instanceof Element &&
   Boolean(
     target.closest(
-      'button, input, textarea, select, .stage-card-block, .freeform-note, .arrow-endpoint-handle'
+      'button, input, textarea, select, .stage-card-block, .freeform-note, .freeform-arrow-hit-target'
     )
   );
+
+const pointPathCommand = (command: 'M' | 'L', point: ScenePoint) => `${command} ${Math.round(point[0])} ${Math.round(point[1])}`;
+
+const getBufferedConnectorEndpoints = (start: ScenePoint, end: ScenePoint): { start: ScenePoint; end: ScenePoint } => {
+  const dx = end[0] - start[0];
+  const dy = end[1] - start[1];
+  const distance = Math.hypot(dx, dy);
+  if (distance <= connectorGap * 2) return { start, end };
+  const unitX = dx / distance;
+  const unitY = dy / distance;
+  return {
+    start: [start[0] + unitX * connectorGap, start[1] + unitY * connectorGap],
+    end: [end[0] - unitX * connectorGap, end[1] - unitY * connectorGap]
+  };
+};
+
+const getHorizontalBezierControlPoints = (start: ScenePoint, end: ScenePoint) => {
+  const dx = end[0] - start[0];
+  const direction = dx >= 0 ? 1 : -1;
+  const handle = clamp(Math.abs(dx) * 0.55, 36, 160);
+  return {
+    first: [start[0] + handle * direction, start[1]] as ScenePoint,
+    second: [end[0] - handle * direction, end[1]] as ScenePoint
+  };
+};
+
+const getAutomaticArrowPath = (start: ScenePoint, end: ScenePoint) => {
+  const controlPoints = getHorizontalBezierControlPoints(start, end);
+  return `${pointPathCommand('M', start)} C ${Math.round(controlPoints.first[0])} ${Math.round(controlPoints.first[1])} ${Math.round(controlPoints.second[0])} ${Math.round(controlPoints.second[1])} ${Math.round(end[0])} ${Math.round(end[1])}`;
+};
+
+const getCubicBezierPoint = (start: ScenePoint, first: ScenePoint, second: ScenePoint, end: ScenePoint, t: number): ScenePoint => {
+  const inverse = 1 - t;
+  return [
+    inverse ** 3 * start[0] + 3 * inverse ** 2 * t * first[0] + 3 * inverse * t ** 2 * second[0] + t ** 3 * end[0],
+    inverse ** 3 * start[1] + 3 * inverse ** 2 * t * first[1] + 3 * inverse * t ** 2 * second[1] + t ** 3 * end[1]
+  ];
+};
+
+const getAutomaticArrowPathPoints = (start: ScenePoint, end: ScenePoint): ScenePoint[] => {
+  const controlPoints = getHorizontalBezierControlPoints(start, end);
+  return Array.from({ length: 13 }, (_, index) => getCubicBezierPoint(start, controlPoints.first, controlPoints.second, end, index / 12));
+};
 
 export const BoardWindow = ({ cardId }: { cardId: string }) => {
   const {
@@ -67,18 +116,23 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
   const trackedStagePath = getTrackedStagePathText(state, cardId);
   const [activeTool, setActiveTool] = useState<BoardTool>('select');
   const [selectedElement, setSelectedElement] = useState<BoardElementSelection | null>(null);
+  const [activeArrowTarget, setActiveArrowTarget] = useState<SceneArrowEndpointRef | null>(null);
+  const [stageDragPreview, setStageDragPreview] = useState<{ stageBlockId: string; x: number; y: number } | null>(null);
+  const [noteDragPreview, setNoteDragPreview] = useState<{ noteId: string; x: number; y: number } | null>(null);
+  const [panPreview, setPanPreview] = useState<ScenePoint | null>(null);
+  const [arrowEndpointDragPreview, setArrowEndpointDragPreview] = useState<SceneArrow | null>(null);
   const zoom = scene.zoom;
-  const pan = scene.pan;
+  const pan = panPreview ?? scene.pan;
   const [penColor, setPenColor] = useState('#0f766e');
   const [penWidth, setPenWidth] = useState(3);
   const [, setDraftVersion] = useState(0);
   const draftStrokeRef = useRef<SceneStroke | null>(null);
   const draftArrowRef = useRef<SceneArrow | null>(null);
   const erasingRef = useRef(false);
-  const stageDragRef = useRef<{ stageBlockId: string; offset: ScenePoint } | null>(null);
-  const noteDragRef = useRef<{ noteId: string; offset: ScenePoint } | null>(null);
-  const panDragRef = useRef<{ startClient: ScenePoint; startPan: ScenePoint } | null>(null);
-  const endpointDragRef = useRef<{ arrowId: string; endpoint: ArrowEndpoint } | null>(null);
+  const stageDragRef = useRef<{ stageBlockId: string; offset: ScenePoint; lastPosition: ScenePoint } | null>(null);
+  const noteDragRef = useRef<{ noteId: string; offset: ScenePoint; lastPosition: ScenePoint } | null>(null);
+  const panDragRef = useRef<{ startClient: ScenePoint; startPan: ScenePoint; lastPan: ScenePoint } | null>(null);
+  const arrowEndpointDragRef = useRef<{ arrowId: string; endpoint: ArrowEndpoint; lastArrow: SceneArrow } | null>(null);
   const strokeLayerRef = useRef<SVGSVGElement | null>(null);
 
   if (!card) return <WindowShell title="画板">未找到卡片</WindowShell>;
@@ -97,6 +151,26 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     ...nextScene,
     history: [...latestSceneRef.current.history, item]
   });
+
+  const renderedStageBlocks = stageDragPreview
+    ? stageBlocks.map((stageBlock) =>
+        stageBlock.id === stageDragPreview.stageBlockId
+          ? { ...stageBlock, x: stageDragPreview.x, y: stageDragPreview.y }
+          : stageBlock
+      )
+    : stageBlocks;
+  const renderedScene: FreeformScene = {
+    ...scene,
+    pan,
+    notes: noteDragPreview
+      ? scene.notes.map((note) =>
+          note.id === noteDragPreview.noteId ? { ...note, x: noteDragPreview.x, y: noteDragPreview.y } : note
+        )
+      : scene.notes,
+    arrows: arrowEndpointDragPreview
+      ? scene.arrows.map((arrow) => (arrow.id === arrowEndpointDragPreview.id ? arrowEndpointDragPreview : arrow))
+      : scene.arrows
+  };
 
   const addStageBlock = () => {
     createStageCardBlockAction(cardId, '', 160 + stageBlocks.length * 260, 160 + stageBlocks.length * 50);
@@ -199,15 +273,11 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     saveScene({ ...latestSceneRef.current, zoom: normalizedZoom });
   };
 
-  const getPointerPoint = (event: React.PointerEvent): ScenePoint => {
-    const strokeRect = strokeLayerRef.current?.getBoundingClientRect();
-    if (strokeRect && strokeRect.width > 0 && strokeRect.height > 0) {
-      return [
-        ((event.clientX - strokeRect.left) / strokeRect.width) * worldWidth,
-        ((event.clientY - strokeRect.top) / strokeRect.height) * worldHeight
-      ];
-    }
+  const resetView = () => {
+    saveScene({ ...latestSceneRef.current, pan: [0, 0], zoom: 1 });
+  };
 
+  const getPointerPoint = (event: React.PointerEvent): ScenePoint => {
     const surfaceRect = event.currentTarget.getBoundingClientRect();
     return [
       (event.clientX - surfaceRect.left - pan[0]) / zoom,
@@ -229,7 +299,16 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     });
 
     const nextArrows = latestSceneRef.current.arrows.filter((arrow) => {
-      const shouldKeep = pointDistanceToSegment(point, arrow.start, arrow.end) > Math.max(16, arrow.width * 3);
+      const resolvedEndpoints = resolveFloatingArrowEndpoints(stageBlocks, latestSceneRef.current.notes, arrow);
+      const arrowStart = resolvedEndpoints?.start ?? arrow.start;
+      const arrowEnd = resolvedEndpoints?.end ?? arrow.end;
+      const connectorEndpoints = getBufferedConnectorEndpoints(arrowStart, arrowEnd);
+      const arrowPoints = getAutomaticArrowPathPoints(connectorEndpoints.start, connectorEndpoints.end);
+      const eraseRadius = Math.max(16, arrow.width * 3);
+      const shouldKeep = arrowPoints.every((arrowPoint, index) => {
+        if (index === 0) return true;
+        return pointDistanceToSegment(point, arrowPoints[index - 1], arrowPoint) > eraseRadius;
+      });
       if (!shouldKeep) changed = true;
       return shouldKeep;
     });
@@ -321,41 +400,55 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     rerenderDraft();
   };
 
-  const getConnectorPoint = (ref: SceneArrowEndpointRef): ScenePoint | null => {
-    return resolveArrowEndpointRef(stageBlocks, latestSceneRef.current.notes, ref);
-  };
-
-  const beginArrowFromRef = (event: React.PointerEvent<HTMLButtonElement>, ref: SceneArrowEndpointRef) => {
+  const beginArrowFromElement = (event: React.PointerEvent<HTMLElement>, ref: SceneArrowEndpointRef) => {
     if (activeTool !== 'arrow') return;
     event.stopPropagation();
-    const point = getConnectorPoint(ref);
+    const point = getWorldPointFromElementEvent(event);
     if (!point) return;
-    beginArrow(point, ref);
-  };
-
-  const finishArrowAtRef = (event: React.PointerEvent<HTMLButtonElement>, ref: SceneArrowEndpointRef) => {
-    if (activeTool !== 'arrow' || !draftArrowRef.current) return;
-    event.stopPropagation();
-    const point = getConnectorPoint(ref);
-    if (!point) return;
-    draftArrowRef.current = { ...draftArrowRef.current, end: point, targetRef: ref };
-    finishArrow();
+    const sourceRef = getConnectableElementRefAtPoint(renderedStageBlocks, renderedScene.notes, ref, point) ?? ref;
+    beginArrow(point, sourceRef);
+    event.currentTarget.setPointerCapture?.(event.pointerId);
   };
 
   const moveArrow = (point: ScenePoint) => {
     if (!draftArrowRef.current) return;
-    draftArrowRef.current = { ...draftArrowRef.current, end: point };
+    const snapTarget = findConnectableElementNearPoint(
+      renderedStageBlocks,
+      renderedScene.notes,
+      point,
+      draftArrowRef.current.sourceRef
+    );
+    setActiveArrowTarget(snapTarget?.ref ?? null);
+    draftArrowRef.current = {
+      ...draftArrowRef.current,
+      end: point,
+      targetRef: snapTarget?.ref
+    };
     rerenderDraft();
   };
 
   const finishArrow = () => {
-    const draftArrow = draftArrowRef.current;
+    let draftArrow = draftArrowRef.current;
     draftArrowRef.current = null;
+    setActiveArrowTarget(null);
+    if (draftArrow) {
+      const sourceRef =
+        draftArrow.sourceRef ??
+        findConnectableElementNearPoint(renderedStageBlocks, renderedScene.notes, draftArrow.start, draftArrow.targetRef)?.ref;
+      const targetRef =
+        draftArrow.targetRef ??
+        findConnectableElementNearPoint(renderedStageBlocks, renderedScene.notes, draftArrow.end, sourceRef)?.ref;
+      draftArrow = {
+        ...draftArrow,
+        sourceRef,
+        targetRef
+      };
+    }
     if (!draftArrow || Math.hypot(draftArrow.end[0] - draftArrow.start[0], draftArrow.end[1] - draftArrow.start[1]) < 8) {
       rerenderDraft();
       return;
     }
-    const arrow = withStageConnections(stageBlocks, draftArrow);
+    const arrow = withStageConnections(renderedStageBlocks, draftArrow);
     if (
       arrow.tracked &&
       arrow.sourceStageBlockId &&
@@ -400,14 +493,10 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     eraseAtPoint(point);
   };
 
-  const getWorldPointFromElementEvent = (event: React.PointerEvent<HTMLElement>): ScenePoint | null => {
+  const getWorldPointFromElementEvent = (event: React.PointerEvent<Element>): ScenePoint | null => {
     const surface = event.currentTarget.closest('.freeform-canvas') as HTMLElement | null;
-    const strokeRect = strokeLayerRef.current?.getBoundingClientRect();
-    const rect = strokeRect && strokeRect.width > 0 && strokeRect.height > 0 ? strokeRect : surface?.getBoundingClientRect();
+    const rect = surface?.getBoundingClientRect();
     if (!rect || rect.width <= 0 || rect.height <= 0) return null;
-    if (rect === strokeRect) {
-      return [((event.clientX - rect.left) / rect.width) * worldWidth, ((event.clientY - rect.top) / rect.height) * worldHeight];
-    }
     return [(event.clientX - rect.left - pan[0]) / zoom, (event.clientY - rect.top - pan[1]) / zoom];
   };
 
@@ -421,7 +510,8 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     if (!point) return;
     stageDragRef.current = {
       stageBlockId,
-      offset: [point[0] - stageBlock.x, point[1] - stageBlock.y]
+      offset: [point[0] - stageBlock.x, point[1] - stageBlock.y],
+      lastPosition: [stageBlock.x, stageBlock.y]
     };
     event.currentTarget.setPointerCapture?.(event.pointerId);
   };
@@ -436,53 +526,109 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     if (!point) return;
     noteDragRef.current = {
       noteId,
-      offset: [point[0] - note.x, point[1] - note.y]
+      offset: [point[0] - note.x, point[1] - note.y],
+      lastPosition: [note.x, note.y]
     };
     event.currentTarget.setPointerCapture?.(event.pointerId);
   };
 
-  const beginArrowEndpointDrag = (event: React.PointerEvent<SVGCircleElement>, arrowId: string, endpoint: ArrowEndpoint) => {
+  const beginArrowPathDrag = (event: React.PointerEvent<SVGPathElement>, arrow: SceneArrow) => {
+    if (activeTool !== 'select') return;
     event.stopPropagation();
-    endpointDragRef.current = { arrowId, endpoint };
+    setSelectedElement({ kind: 'arrow', id: arrow.id });
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+
+  const beginArrowEndpointDrag = (
+    event: React.PointerEvent<SVGCircleElement>,
+    arrow: SceneArrow,
+    endpoint: ArrowEndpoint
+  ) => {
+    if (activeTool !== 'select') return;
+    event.stopPropagation();
+    setSelectedElement({ kind: 'arrow', id: arrow.id });
+    arrowEndpointDragRef.current = { arrowId: arrow.id, endpoint, lastArrow: arrow };
     event.currentTarget.setPointerCapture?.(event.pointerId);
   };
 
   const moveArrowEndpoint = (point: ScenePoint) => {
-    const endpointDrag = endpointDragRef.current;
+    const endpointDrag = arrowEndpointDragRef.current;
     if (!endpointDrag) return;
-    saveScene({
-      ...latestSceneRef.current,
-      arrows: latestSceneRef.current.arrows.map((arrow) => {
-        if (arrow.id !== endpointDrag.arrowId) return arrow;
-        const nextArrow = {
-          ...arrow,
-          [endpointDrag.endpoint]: point,
-          ...(endpointDrag.endpoint === 'start' ? { sourceRef: undefined } : { targetRef: undefined })
-        };
-        return withStageConnections(stageBlocks, nextArrow);
-      })
+    const currentArrow =
+      endpointDrag.lastArrow.id === arrowEndpointDragPreview?.id ? arrowEndpointDragPreview : endpointDrag.lastArrow;
+    const excludedRef = endpointDrag.endpoint === 'start' ? currentArrow.targetRef : currentArrow.sourceRef;
+    const snapTarget = findConnectableElementNearPoint(renderedStageBlocks, renderedScene.notes, point, excludedRef);
+    setActiveArrowTarget(snapTarget?.ref ?? null);
+    const nextArrow: SceneArrow = withStageConnections(renderedStageBlocks, {
+      ...currentArrow,
+      [endpointDrag.endpoint]: point,
+      ...(endpointDrag.endpoint === 'start' ? { sourceRef: snapTarget?.ref } : { targetRef: snapTarget?.ref })
     });
+    arrowEndpointDragRef.current = { ...endpointDrag, lastArrow: nextArrow };
+    setArrowEndpointDragPreview(nextArrow);
   };
 
-  const finishArrowEndpoint = () => {
-    endpointDragRef.current = null;
+  const finishArrowEndpointDrag = () => {
+    const endpointDrag = arrowEndpointDragRef.current;
+    arrowEndpointDragRef.current = null;
+    setActiveArrowTarget(null);
+    setArrowEndpointDragPreview(null);
+    if (!endpointDrag) return;
+    const nextArrow = endpointDrag.lastArrow;
+    if (
+      nextArrow.tracked &&
+      nextArrow.sourceStageBlockId &&
+      nextArrow.targetStageBlockId &&
+      (nextArrow.sourceStageBlockId === nextArrow.targetStageBlockId ||
+        createsStageCycle(nextArrow.sourceStageBlockId, nextArrow.targetStageBlockId))
+    ) {
+      return;
+    }
+    saveScene({
+      ...latestSceneRef.current,
+      arrows: latestSceneRef.current.arrows.map((arrow) => (arrow.id === nextArrow.id ? nextArrow : arrow))
+    });
   };
 
   const moveStageBlock = (point: ScenePoint) => {
     const stageDrag = stageDragRef.current;
     if (!stageDrag) return;
-    updateStageCardBlockAction(stageDrag.stageBlockId, {
-      x: Math.round(point[0] - stageDrag.offset[0]),
-      y: Math.round(point[1] - stageDrag.offset[1])
+    const nextPosition: ScenePoint = [Math.round(point[0] - stageDrag.offset[0]), Math.round(point[1] - stageDrag.offset[1])];
+    stageDragRef.current = { ...stageDrag, lastPosition: nextPosition };
+    setStageDragPreview({
+      stageBlockId: stageDrag.stageBlockId,
+      x: nextPosition[0],
+      y: nextPosition[1]
     });
   };
 
   const finishStageBlockDrag = () => {
+    const stageDrag = stageDragRef.current;
     stageDragRef.current = null;
+    setStageDragPreview(null);
+    if (!stageDrag) return;
+    updateStageCardBlockAction(stageDrag.stageBlockId, {
+      x: stageDrag.lastPosition[0],
+      y: stageDrag.lastPosition[1]
+    });
   };
 
   const moveNote = (point: ScenePoint) => {
     const noteDrag = noteDragRef.current;
+    if (!noteDrag) return;
+    const nextPosition: ScenePoint = [Math.round(point[0] - noteDrag.offset[0]), Math.round(point[1] - noteDrag.offset[1])];
+    noteDragRef.current = { ...noteDrag, lastPosition: nextPosition };
+    setNoteDragPreview({
+      noteId: noteDrag.noteId,
+      x: nextPosition[0],
+      y: nextPosition[1]
+    });
+  };
+
+  const finishNoteDrag = () => {
+    const noteDrag = noteDragRef.current;
+    noteDragRef.current = null;
+    setNoteDragPreview(null);
     if (!noteDrag) return;
     saveScene({
       ...latestSceneRef.current,
@@ -490,40 +636,43 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
         note.id === noteDrag.noteId
           ? {
               ...note,
-              x: Math.round(point[0] - noteDrag.offset[0]),
-              y: Math.round(point[1] - noteDrag.offset[1])
+              x: noteDrag.lastPosition[0],
+              y: noteDrag.lastPosition[1]
             }
           : note
       )
     });
   };
 
-  const finishNoteDrag = () => {
-    noteDragRef.current = null;
-  };
-
   const beginPanDrag = (event: React.PointerEvent<HTMLElement>) => {
     if (activeTool !== 'select') return;
     panDragRef.current = {
       startClient: [event.clientX, event.clientY],
-      startPan: latestSceneRef.current.pan
+      startPan: latestSceneRef.current.pan,
+      lastPan: latestSceneRef.current.pan
     };
   };
 
   const movePan = (event: React.PointerEvent<HTMLElement>) => {
     const panDrag = panDragRef.current;
     if (!panDrag) return;
-    saveScene({
-      ...latestSceneRef.current,
-      pan: [
-        Math.round(panDrag.startPan[0] + event.clientX - panDrag.startClient[0]),
-        Math.round(panDrag.startPan[1] + event.clientY - panDrag.startClient[1])
-      ]
-    });
+    const nextPan: ScenePoint = [
+      Math.round(panDrag.startPan[0] + event.clientX - panDrag.startClient[0]),
+      Math.round(panDrag.startPan[1] + event.clientY - panDrag.startClient[1])
+    ];
+    panDragRef.current = { ...panDrag, lastPan: nextPan };
+    setPanPreview(nextPan);
   };
 
   const finishPanDrag = () => {
+    const panDrag = panDragRef.current;
     panDragRef.current = null;
+    setPanPreview(null);
+    if (!panDrag) return;
+    saveScene({
+      ...latestSceneRef.current,
+      pan: panDrag.lastPan
+    });
   };
 
   const handlePointerDown = (event: React.PointerEvent<HTMLElement>) => {
@@ -552,7 +701,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
       movePan(event);
       return;
     }
-    if (endpointDragRef.current) {
+    if (arrowEndpointDragRef.current) {
       moveArrowEndpoint(point);
       return;
     }
@@ -574,8 +723,8 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
       finishPanDrag();
       return;
     }
-    if (endpointDragRef.current) {
-      finishArrowEndpoint();
+    if (arrowEndpointDragRef.current) {
+      finishArrowEndpointDrag();
       return;
     }
     if (draftStrokeRef.current) finishDrawing();
@@ -583,10 +732,16 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     erasingRef.current = false;
   };
 
-  const renderedStrokes = draftStrokeRef.current ? [...scene.strokes, draftStrokeRef.current] : scene.strokes;
-  const stageBlockById = new Map(stageBlocks.map((stageBlock) => [stageBlock.id, stageBlock]));
+  const handleWheel = (event: React.WheelEvent<HTMLElement>) => {
+    event.preventDefault();
+    if (event.deltaY === 0) return;
+    updateZoom(latestSceneRef.current.zoom + (event.deltaY < 0 ? 0.1 : -0.1));
+  };
+
+  const renderedStrokes = draftStrokeRef.current ? [...renderedScene.strokes, draftStrokeRef.current] : renderedScene.strokes;
+  const stageBlockById = new Map(renderedStageBlocks.map((stageBlock) => [stageBlock.id, stageBlock]));
   const linkedStageBlockIds = new Set(
-    scene.arrows.flatMap((arrow) =>
+    renderedScene.arrows.flatMap((arrow) =>
       arrow.sourceStageBlockId && arrow.targetStageBlockId ? [arrow.sourceStageBlockId, arrow.targetStageBlockId] : []
     )
   );
@@ -597,28 +752,49 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     if (!source || !target) return null;
     const sourceCenter: ScenePoint = [source.x + stageBlockWidth / 2, source.y + stageBlockHeight / 2];
     const targetCenter: ScenePoint = [target.x + stageBlockWidth / 2, target.y + stageBlockHeight / 2];
-    const dx = targetCenter[0] - sourceCenter[0];
-    const dy = targetCenter[1] - sourceCenter[1];
-    if (Math.abs(dx) >= Math.abs(dy)) {
-      return {
-        start: getStageBlockConnectorPoint(source, dx >= 0 ? 'right' : 'left'),
-        end: getStageBlockConnectorPoint(target, dx >= 0 ? 'left' : 'right')
-      };
-    }
-    return {
-      start: [sourceCenter[0], dy >= 0 ? source.y + stageBlockHeight : source.y],
-      end: [targetCenter[0], dy >= 0 ? target.y : target.y + stageBlockHeight]
-    };
+    const sourceRef = getConnectableElementRefAtPoint(
+      renderedStageBlocks,
+      renderedScene.notes,
+      { kind: 'stage', id: source.id },
+      targetCenter
+    );
+    const targetRef = getConnectableElementRefAtPoint(
+      renderedStageBlocks,
+      renderedScene.notes,
+      { kind: 'stage', id: target.id },
+      sourceCenter
+    );
+    if (!sourceRef || !targetRef) return null;
+    return resolveFloatingArrowEndpoints(renderedStageBlocks, renderedScene.notes, {
+      ...arrow,
+      sourceRef,
+      targetRef
+    });
   };
   const renderArrow = (arrow: SceneArrow): SceneArrow => {
-    const sourcePoint = arrow.sourceRef ? getConnectorPoint(arrow.sourceRef) : null;
-    const targetPoint = arrow.targetRef ? getConnectorPoint(arrow.targetRef) : null;
-    if (sourcePoint || targetPoint) return { ...arrow, start: sourcePoint ?? arrow.start, end: targetPoint ?? arrow.end };
+    const floatingEndpoints = resolveFloatingArrowEndpoints(renderedStageBlocks, renderedScene.notes, arrow);
+    if (floatingEndpoints) return { ...arrow, ...floatingEndpoints };
     const endpoints = getRelationshipEndpoints(arrow);
     if (!endpoints) return arrow;
     return { ...arrow, ...endpoints };
   };
-  const renderedArrows = (draftArrowRef.current ? [...scene.arrows, draftArrowRef.current] : scene.arrows).map(renderArrow);
+  const renderedArrows = (draftArrowRef.current ? [...renderedScene.arrows, draftArrowRef.current] : renderedScene.arrows).map(renderArrow);
+  const getArrowConnectorEndpoints = (arrow: SceneArrow) => getBufferedConnectorEndpoints(arrow.start, arrow.end);
+  const getArrowPath = (arrow: SceneArrow) => {
+    const endpoints = getArrowConnectorEndpoints(arrow);
+    return getAutomaticArrowPath(endpoints.start, endpoints.end);
+  };
+  const gridSize = gridBaseSize * zoom;
+  const canvasStyle = {
+    backgroundPosition: `${pan[0] % gridSize}px ${pan[1] % gridSize}px`,
+    backgroundSize: `${gridSize}px ${gridSize}px`
+  };
+  const strokeLayerStyle = {
+    left: virtualCanvasMin,
+    top: virtualCanvasMin,
+    width: virtualCanvasSize,
+    height: virtualCanvasSize
+  };
 
   return (
     <WindowShell title={`画板 — ${card.title}`} className="board-window">
@@ -638,13 +814,16 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
           onAddNote={addNote}
           onAddStage={addStageBlock}
           onZoomChange={updateZoom}
+          onResetView={resetView}
         />
         <section
           className={`freeform-canvas tool-${activeTool}`}
           aria-label="自由白板画布"
+          style={canvasStyle}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
+          onWheel={handleWheel}
         >
           <div className="board-card-anchor">
             <strong>{card.goal}</strong>
@@ -655,13 +834,9 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
             <svg
               className={`freeform-strokes ${activeTool === 'select' ? 'is-select-mode' : ''}`}
               ref={strokeLayerRef}
-              viewBox={`0 0 ${worldWidth} ${worldHeight}`}
+              style={strokeLayerStyle}
+              viewBox={`${virtualCanvasMin} ${virtualCanvasMin} ${virtualCanvasSize} ${virtualCanvasSize}`}
             >
-              <defs>
-                <marker id="freeform-arrow-head" markerHeight="8" markerWidth="8" orient="auto" refX="7" refY="4">
-                  <path d="M0,0 L8,4 L0,8 z" fill="#0f766e" />
-                </marker>
-              </defs>
               {renderedStrokes.map((stroke) => (
                 <polyline
                   key={stroke.id}
@@ -678,81 +853,77 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
                   key={arrow.id}
                   className={`freeform-arrow ${selectedElement?.kind === 'arrow' && selectedElement.id === arrow.id ? 'is-selected' : ''}`}
                 >
-                  <line
+                  <path
                     aria-label="选择箭头"
                     className="freeform-arrow-hit-target"
                     pointerEvents={activeTool === 'select' ? 'stroke' : 'none'}
+                    d={getArrowPath(arrow)}
+                    fill="none"
                     stroke="transparent"
                     strokeLinecap="round"
+                    strokeLinejoin="round"
                     strokeWidth={Math.max(16, arrow.width + 12)}
-                    x1={arrow.start[0]}
-                    x2={arrow.end[0]}
-                    y1={arrow.start[1]}
-                    y2={arrow.end[1]}
+                    onPointerDown={(event) => beginArrowPathDrag(event, arrow)}
                     onClick={(event) => {
                       event.stopPropagation();
                       setSelectedElement({ kind: 'arrow', id: arrow.id });
                     }}
                   />
-                  <line
-                    markerEnd="url(#freeform-arrow-head)"
-                    stroke={arrow.color}
+                  <path
+                    d={getArrowPath(arrow)}
+                    fill="none"
+                    stroke={connectorColor}
                     strokeLinecap="round"
-                    strokeWidth={arrow.width}
-                    x1={arrow.start[0]}
-                    x2={arrow.end[0]}
-                    y1={arrow.start[1]}
-                    y2={arrow.end[1]}
+                    strokeLinejoin="round"
+                    strokeWidth={connectorWidth}
                   />
                   <circle
-                    aria-label="调整箭头起点"
-                    className="arrow-endpoint-handle"
-                    cx={arrow.start[0]}
-                    cy={arrow.start[1]}
-                    r="7"
-                    onPointerDown={(event) => beginArrowEndpointDrag(event, arrow.id, 'start')}
+                    className="freeform-arrow-anchor"
+                    cx={getArrowConnectorEndpoints(arrow).start[0]}
+                    cy={getArrowConnectorEndpoints(arrow).start[1]}
+                    fill={connectorColor}
+                    pointerEvents={activeTool === 'select' ? 'auto' : 'none'}
+                    r={connectorAnchorRadius}
+                    onPointerDown={(event) => beginArrowEndpointDrag(event, arrow, 'start')}
                   />
                   <circle
-                    aria-label="调整箭头终点"
-                    className="arrow-endpoint-handle"
-                    cx={arrow.end[0]}
-                    cy={arrow.end[1]}
-                    r="7"
-                    onPointerDown={(event) => beginArrowEndpointDrag(event, arrow.id, 'end')}
+                    className="freeform-arrow-anchor"
+                    cx={getArrowConnectorEndpoints(arrow).end[0]}
+                    cy={getArrowConnectorEndpoints(arrow).end[1]}
+                    fill={connectorColor}
+                    pointerEvents={activeTool === 'select' ? 'auto' : 'none'}
+                    r={connectorAnchorRadius}
+                    onPointerDown={(event) => beginArrowEndpointDrag(event, arrow, 'end')}
                   />
                 </g>
               ))}
             </svg>
-            {scene.notes.map((note) => (
+            {renderedScene.notes.map((note) => (
               <FreeformNote
                 key={note.id}
                 note={note}
                 isArrowToolActive={activeTool === 'arrow'}
+                isArrowTarget={activeArrowTarget?.kind === 'note' && activeArrowTarget.id === note.id}
                 isSelected={selectedElement?.kind === 'note' && selectedElement.id === note.id}
                 onSelect={(noteId) => setSelectedElement({ kind: 'note', id: noteId })}
                 onChange={updateNote}
                 onDragStart={(noteId, event) => beginNoteDrag(event, noteId)}
-                onConnectorPointerDown={(noteId, side, event) => beginArrowFromRef(event, { kind: 'note', id: noteId, side })}
-                onConnectorPointerUp={(noteId, side, event) => finishArrowAtRef(event, { kind: 'note', id: noteId, side })}
+                onArrowStart={(noteId, event) => beginArrowFromElement(event, { kind: 'note', id: noteId, side: 'right' })}
               />
             ))}
-            {stageBlocks.map((stageBlock) => (
+            {renderedStageBlocks.map((stageBlock) => (
               <StageCardBlockView
                 key={stageBlock.id}
                 stageBlock={stageBlock}
                 isCurrent={card.currentStageBlockId === stageBlock.id}
                 isArrowToolActive={activeTool === 'arrow'}
                 isLinked={linkedStageBlockIds.has(stageBlock.id)}
+                isArrowTarget={activeArrowTarget?.kind === 'stage' && activeArrowTarget.id === stageBlock.id}
                 isSelected={selectedElement?.kind === 'stage' && selectedElement.id === stageBlock.id}
                 onSelect={(stageBlockId) => setSelectedElement({ kind: 'stage', id: stageBlockId })}
                 onUpdate={updateStageCardBlockAction}
                 onDragStart={(stageBlockId, event) => beginStageDrag(event, stageBlockId)}
-                onConnectorPointerDown={(stageBlockId, side, event) =>
-                  beginArrowFromRef(event, { kind: 'stage', id: stageBlockId, side })
-                }
-                onConnectorPointerUp={(stageBlockId, side, event) =>
-                  finishArrowAtRef(event, { kind: 'stage', id: stageBlockId, side })
-                }
+                onArrowStart={(stageBlockId, event) => beginArrowFromElement(event, { kind: 'stage', id: stageBlockId, side: 'right' })}
                 onMarkCurrent={(stageBlockId) => markCurrentStageBlockAction(cardId, stageBlockId)}
               />
             ))}

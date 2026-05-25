@@ -36,6 +36,7 @@ type BoardToolbarProps = {
   onAddNote(): void;
   onAddStage(): void;
   onZoomChange(zoom: number): void;
+  onResetView(): void;
 };
 
 export const BoardToolbar = ({
@@ -52,7 +53,8 @@ export const BoardToolbar = ({
   onPenWidthChange,
   onAddNote,
   onAddStage,
-  onZoomChange
+  onZoomChange,
+  onResetView
 }: BoardToolbarProps) => (
   <div className="board-toolbar freeform-toolbar">
     <button
@@ -131,7 +133,7 @@ export const BoardToolbar = ({
       <button type="button" aria-label="放大" onClick={() => onZoomChange(zoom + 0.1)}>
         <Plus size={18} />
       </button>
-      <button type="button" aria-label="适应画布" onClick={() => onZoomChange(1)}>
+      <button type="button" aria-label="重置视图" onClick={onResetView}>
         <Expand size={18} />
       </button>
     </div>

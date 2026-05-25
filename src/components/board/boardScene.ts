@@ -4,7 +4,7 @@ export type BoardTool = 'select' | 'draw' | 'erase' | 'arrow' | 'note' | 'stage'
 
 export type ScenePoint = [number, number];
 export type ArrowEndpoint = 'start' | 'end';
-export type SceneConnectorSide = 'left' | 'right';
+export type SceneConnectorSide = 'left' | 'right' | 'top' | 'bottom';
 
 export type SceneArrowEndpointRef = {
   kind: 'stage' | 'note';
@@ -26,6 +26,8 @@ export type SceneArrow = {
   color: string;
   width: number;
   tracked: boolean;
+  controlPoints?: ScenePoint[];
+  bendPoint?: ScenePoint;
   sourceRef?: SceneArrowEndpointRef;
   targetRef?: SceneArrowEndpointRef;
   sourceStageBlockId?: string;

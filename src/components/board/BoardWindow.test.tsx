@@ -87,6 +87,9 @@ const setStrokeLayerRect = (left = 20, top = 30, width = 800, height = 600) => {
   } as DOMRect);
 };
 
+const arrowPath = () => document.querySelector('.freeform-arrow > path:not(.freeform-arrow-hit-target)');
+const arrowAnchors = () => document.querySelectorAll('.freeform-arrow-anchor');
+
 describe('BoardWindow freeform board', () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -125,11 +128,40 @@ describe('BoardWindow freeform board', () => {
     const surface = screen.getByLabelText('自由白板画布');
     setSurfaceRect(surface, 0, 0);
     setStrokeLayerRect(0, 0, 1800, 1200);
+    await waitFor(() => {
+      expect(storedState().stageBlocks?.[0]).toEqual(expect.objectContaining({ x: 160, y: 160 }));
+    });
 
     const stageCard = document.querySelector('.stage-card-block');
     if (!stageCard) throw new Error('stage card is missing');
     firePointer(stageCard, 'pointerdown', 180, 180);
     firePointer(surface, 'pointermove', 260, 245);
+    firePointer(surface, 'pointerup', 260, 245);
+
+    await waitFor(() => {
+      expect(storedState().stageBlocks?.[0]).toEqual(expect.objectContaining({ x: 240, y: 225 }));
+    });
+  });
+
+  test('stage card dragging previews movement before persisting on pointer up', async () => {
+    await renderBoard();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+    setStrokeLayerRect(0, 0, 1800, 1200);
+    await waitFor(() => {
+      expect(storedState().stageBlocks?.[0]).toEqual(expect.objectContaining({ x: 160, y: 160 }));
+    });
+
+    const stageCard = document.querySelector('.stage-card-block');
+    if (!stageCard) throw new Error('stage card is missing');
+    firePointer(stageCard, 'pointerdown', 180, 180);
+    firePointer(surface, 'pointermove', 260, 245);
+
+    expect(stageCard).toHaveStyle({ left: '240px', top: '225px' });
+    expect(storedState().stageBlocks?.[0]).toEqual(expect.objectContaining({ x: 160, y: 160 }));
+
     firePointer(surface, 'pointerup', 260, 245);
 
     await waitFor(() => {
@@ -276,14 +308,64 @@ describe('BoardWindow freeform board', () => {
     setStrokeLayerRect(0, 0, 1800, 1200);
 
     firePointer(surface, 'pointerdown', 500, 300);
-    firePointer(surface, 'pointermove', 360, 300);
-    firePointer(surface, 'pointerup', 360, 300);
+    firePointer(surface, 'pointermove', 365, 300);
+    firePointer(surface, 'pointerup', 365, 300);
 
     await waitFor(() => {
       const sceneJson = storedState().boardScenes?.[0]?.sceneJson as { pan?: number[] };
-      expect(sceneJson.pan).toEqual([-140, 0]);
+      expect(sceneJson.pan).toEqual([-135, 0]);
     });
-    expect(document.querySelector('.freeform-world')).toHaveStyle({ transform: 'translate(-140px, 0px) scale(1)' });
+    expect(document.querySelector('.freeform-world')).toHaveStyle({ transform: 'translate(-135px, 0px) scale(1)' });
+    expect(surface).toHaveStyle({ backgroundPosition: '-23px 0px', backgroundSize: '28px 28px' });
+  });
+
+  test('reset view replaces the old fit-to-canvas action on the infinite board', async () => {
+    await renderBoard();
+
+    expect(screen.queryByRole('button', { name: '适应画布' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '放大' }));
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+    setStrokeLayerRect(0, 0, 1800, 1200);
+
+    firePointer(surface, 'pointerdown', 500, 300);
+    firePointer(surface, 'pointermove', 360, 280);
+    firePointer(surface, 'pointerup', 360, 280);
+
+    await waitFor(() => {
+      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as { pan?: number[]; zoom?: number };
+      expect(sceneJson.pan).toEqual([-140, -20]);
+      expect(sceneJson.zoom).toBe(1.1);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '重置视图' }));
+
+    await waitFor(() => {
+      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as { pan?: number[]; zoom?: number };
+      expect(sceneJson.pan).toEqual([0, 0]);
+      expect(sceneJson.zoom).toBe(1);
+    });
+  });
+
+  test('mouse wheel zooms the board in and out', async () => {
+    await renderBoard();
+
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+
+    fireEvent.wheel(surface, { deltaY: -120 });
+
+    await waitFor(() => {
+      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as { zoom?: number };
+      expect(sceneJson.zoom).toBe(1.1);
+    });
+
+    fireEvent.wheel(surface, { deltaY: 120 });
+
+    await waitFor(() => {
+      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as { zoom?: number };
+      expect(sceneJson.zoom).toBe(1);
+    });
   });
 
   test('freeform notes do not change current stage', async () => {
@@ -349,13 +431,22 @@ describe('BoardWindow freeform board', () => {
     });
   });
 
-  test('hand drawing uses the rendered stroke layer coordinates instead of the outer surface', async () => {
+  test('hand drawing uses viewport coordinates after the board is panned', async () => {
     await renderBoard();
 
-    fireEvent.click(screen.getByRole('button', { name: '手绘' }));
     const surface = screen.getByLabelText('自由白板画布');
     setSurfaceRect(surface, 0, 0);
-    setStrokeLayerRect(120, 80, 900, 600);
+    setStrokeLayerRect(0, 0, 1800, 1200);
+    firePointer(surface, 'pointerdown', 500, 300);
+    firePointer(surface, 'pointermove', 360, 260);
+    firePointer(surface, 'pointerup', 360, 260);
+
+    await waitFor(() => {
+      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as { pan?: number[] };
+      expect(sceneJson.pan).toEqual([-140, -40]);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '手绘' }));
 
     firePointer(surface, 'pointerdown', 170, 140);
     firePointer(surface, 'pointermove', 220, 200);
@@ -364,9 +455,17 @@ describe('BoardWindow freeform board', () => {
     await waitFor(() => {
       const state = storedState();
       expect(state.boardScenes?.[0]?.sceneJson).toMatchObject({
-        strokes: [expect.objectContaining({ points: [[100, 120], [200, 240]] })]
+        strokes: [expect.objectContaining({ points: [[310, 180], [360, 240]] })]
       });
     });
+  });
+
+  test('stroke layer is a large virtual plane instead of the old fixed viewbox', async () => {
+    await renderBoard();
+
+    const strokeLayer = document.querySelector('.freeform-strokes');
+    expect(strokeLayer).toHaveAttribute('viewBox', '-100000 -100000 200000 200000');
+    expect(strokeLayer).toHaveStyle({ left: '-100000px', top: '-100000px' });
   });
 
   test('undo and eraser remove hand-drawn strokes', async () => {
@@ -445,11 +544,12 @@ describe('BoardWindow freeform board', () => {
     setStrokeLayerRect(0, 0, 1800, 1200);
 
     fireEvent.click(screen.getByRole('button', { name: '箭头' }));
-    expect(screen.getAllByLabelText('阶段左连接点')).toHaveLength(2);
-    expect(screen.getAllByLabelText('阶段右连接点')).toHaveLength(2);
-    firePointer(screen.getAllByLabelText('阶段右连接点')[0], 'pointerdown', 370, 235);
+    expect(screen.queryByLabelText('阶段左连接点')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('阶段右连接点')).not.toBeInTheDocument();
+    const stageCards = document.querySelectorAll('.stage-card-block');
+    firePointer(stageCards[0], 'pointerdown', 220, 220);
     firePointer(surface, 'pointermove', 420, 285);
-    firePointer(screen.getAllByLabelText('阶段左连接点')[1], 'pointerup', 420, 285);
+    firePointer(surface, 'pointerup', 420, 285);
 
     await waitFor(() => expect(screen.getByText('追踪链路：整理需求 → 开发验证')).toBeInTheDocument());
 
@@ -467,8 +567,8 @@ describe('BoardWindow freeform board', () => {
           tracked: true,
           sourceStageBlockId: expect.any(String),
           targetStageBlockId: expect.any(String),
-          sourceRef: expect.objectContaining({ kind: 'stage', side: 'right' }),
-          targetRef: expect.objectContaining({ kind: 'stage', side: 'left' })
+          sourceRef: expect.objectContaining({ kind: 'stage' }),
+          targetRef: expect.objectContaining({ kind: 'stage' })
         })
       );
     });
@@ -487,21 +587,25 @@ describe('BoardWindow freeform board', () => {
     setStrokeLayerRect(0, 0, 1800, 1200);
 
     fireEvent.click(screen.getByRole('button', { name: '箭头' }));
-    firePointer(screen.getAllByLabelText('阶段右连接点')[0], 'pointerdown', 370, 235);
+    let stageCards = document.querySelectorAll('.stage-card-block');
+    firePointer(stageCards[0], 'pointerdown', 220, 220);
     firePointer(surface, 'pointermove', 420, 285);
-    firePointer(screen.getAllByLabelText('阶段左连接点')[1], 'pointerup', 420, 285);
+    firePointer(surface, 'pointerup', 420, 285);
 
     await waitFor(() => expect(screen.getByText('追踪链路：整理需求 → 开发验证')).toBeInTheDocument());
-    const trackedLine = () => document.querySelector('.freeform-arrow line');
     await waitFor(() => {
-      expect(trackedLine()).toHaveAttribute('x1', '370');
-      expect(trackedLine()).toHaveAttribute('y1', '235');
-      expect(trackedLine()).toHaveAttribute('x2', '420');
-      expect(trackedLine()).toHaveAttribute('y2', '285');
+      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('M 377 242 C'));
+      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('413 278'));
+      expect(arrowPath()).toHaveAttribute('stroke', '#38bdf8');
+      expect(arrowPath()).toHaveAttribute('stroke-width', '2');
+      expect(arrowPath()).not.toHaveAttribute('marker-end');
+      expect(document.querySelector('marker[id^="freeform-arrow-head"]')).not.toBeInTheDocument();
+      expect(arrowAnchors()).toHaveLength(2);
     });
 
     fireEvent.click(screen.getByRole('button', { name: '选择' }));
-    const firstStageCard = document.querySelector('.stage-card-block');
+    stageCards = document.querySelectorAll('.stage-card-block');
+    const firstStageCard = stageCards[0];
     if (!firstStageCard) throw new Error('stage card is missing');
     firePointer(firstStageCard, 'pointerdown', 180, 180);
     firePointer(surface, 'pointermove', 260, 245);
@@ -509,14 +613,12 @@ describe('BoardWindow freeform board', () => {
 
     await waitFor(() => {
       expect(storedState().stageBlocks?.[0]).toEqual(expect.objectContaining({ x: 240, y: 225 }));
-      expect(trackedLine()).toHaveAttribute('x1', '450');
-      expect(trackedLine()).toHaveAttribute('y1', '300');
-      expect(trackedLine()).toHaveAttribute('x2', '420');
-      expect(trackedLine()).toHaveAttribute('y2', '285');
+      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('M 441 296 C'));
+      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('429 289'));
     });
   });
 
-  test('arrow tool connects stage cards through visible card connectors', async () => {
+  test('arrow tool connects stage cards through the card body without visible connectors', async () => {
     await renderBoard();
 
     fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
@@ -529,16 +631,17 @@ describe('BoardWindow freeform board', () => {
     setStrokeLayerRect(0, 0, 1800, 1200);
 
     fireEvent.click(screen.getByRole('button', { name: '箭头' }));
-    const sourceRightConnector = screen.getAllByLabelText('阶段右连接点')[0];
-    const targetLeftConnector = screen.getAllByLabelText('阶段左连接点')[1];
-    firePointer(sourceRightConnector, 'pointerdown', 370, 235);
+    expect(screen.queryByLabelText('阶段左连接点')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('阶段右连接点')).not.toBeInTheDocument();
+    const stageCards = document.querySelectorAll('.stage-card-block');
+    firePointer(stageCards[0], 'pointerdown', 220, 220);
     firePointer(surface, 'pointermove', 420, 285);
-    firePointer(targetLeftConnector, 'pointerup', 420, 285);
+    firePointer(surface, 'pointerup', 420, 285);
 
     await waitFor(() => {
       expect(screen.getByText('追踪链路：整理需求 → 开发验证')).toBeInTheDocument();
-      expect(document.querySelector('.freeform-arrow line')).toHaveAttribute('x1', '370');
-      expect(document.querySelector('.freeform-arrow line')).toHaveAttribute('x2', '420');
+      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('M 377 242 C'));
+      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('413 278'));
       expect(document.querySelectorAll('.stage-card-block.is-linked')).toHaveLength(2);
       const sceneJson = storedState().boardScenes?.[0]?.sceneJson as {
         arrows?: Array<{ tracked?: boolean; sourceStageBlockId?: string; targetStageBlockId?: string }>;
@@ -550,6 +653,355 @@ describe('BoardWindow freeform board', () => {
           targetStageBlockId: expect.any(String)
         })
       );
+    });
+  });
+
+  test('arrow tool starts from a stage card body and snaps to a nearby stage card', async () => {
+    await renderBoard();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getAllByLabelText('阶段标题')[0], { target: { value: '整理需求' } });
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getAllByLabelText('阶段标题')[1], { target: { value: '开发验证' } });
+
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+    setStrokeLayerRect(0, 0, 1800, 1200);
+
+    fireEvent.click(screen.getByRole('button', { name: '箭头' }));
+    const stageCards = document.querySelectorAll('.stage-card-block');
+    firePointer(stageCards[0], 'pointerdown', 220, 220);
+    firePointer(surface, 'pointermove', 404, 284);
+    firePointer(surface, 'pointerup', 404, 284);
+
+    await waitFor(() => {
+      expect(screen.getByText('追踪链路：整理需求 → 开发验证')).toBeInTheDocument();
+      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('M 377 242 C'));
+      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('413 278'));
+      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as {
+        arrows?: Array<{ tracked?: boolean; sourceRef?: { kind?: string }; targetRef?: { kind?: string } }>;
+      };
+      expect(sceneJson.arrows?.[0]).toEqual(
+        expect.objectContaining({
+          tracked: true,
+          sourceRef: expect.objectContaining({ kind: 'stage' }),
+          targetRef: expect.objectContaining({ kind: 'stage' })
+        })
+      );
+    });
+  });
+
+  test('notes start visual arrows from their body and snap to nearby stages without tracking', async () => {
+    await renderBoard();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增便签' }));
+    fireEvent.change(screen.getByLabelText('便签内容'), { target: { value: '风险提示' } });
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getByLabelText('阶段标题'), { target: { value: '验证' } });
+
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+    setStrokeLayerRect(0, 0, 1800, 1200);
+
+    fireEvent.click(screen.getByRole('button', { name: '箭头' }));
+    const note = document.querySelector('.freeform-note');
+    if (!note) throw new Error('note is missing');
+    firePointer(note, 'pointerdown', 310, 250);
+    firePointer(surface, 'pointermove', 150, 235);
+    firePointer(surface, 'pointerup', 150, 235);
+
+    await waitFor(() => {
+      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as {
+        arrows?: Array<{ tracked?: boolean; sourceStageBlockId?: string; targetStageBlockId?: string; sourceRef?: { kind?: string }; targetRef?: { kind?: string } }>;
+      };
+      expect(sceneJson.arrows?.[0]).toEqual(
+        expect.objectContaining({
+          tracked: false,
+          sourceRef: expect.objectContaining({ kind: 'note' }),
+          targetRef: expect.objectContaining({ kind: 'stage' })
+        })
+      );
+      expect(sceneJson.arrows?.[0]?.sourceStageBlockId).toBeUndefined();
+      expect(sceneJson.arrows?.[0]?.targetStageBlockId).toBeUndefined();
+    });
+  });
+
+  test('dragging a selected arrow line does not rebind or reshape the automatic connection', async () => {
+    await renderBoard();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getAllByLabelText('阶段标题')[0], { target: { value: '起点' } });
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getAllByLabelText('阶段标题')[1], { target: { value: '终点' } });
+    fireEvent.click(screen.getByRole('button', { name: '新增便签' }));
+    fireEvent.change(screen.getByLabelText('便签内容'), { target: { value: '旁注' } });
+
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+    setStrokeLayerRect(0, 0, 1800, 1200);
+
+    fireEvent.click(screen.getByRole('button', { name: '选择' }));
+    const note = document.querySelector('.freeform-note');
+    if (!note) throw new Error('note is missing');
+    firePointer(note, 'pointerdown', 280, 240);
+    firePointer(surface, 'pointermove', 820, 260);
+    firePointer(surface, 'pointerup', 820, 260);
+
+    fireEvent.click(screen.getByRole('button', { name: '箭头' }));
+    const stageCards = document.querySelectorAll('.stage-card-block');
+    firePointer(stageCards[0], 'pointerdown', 220, 220);
+    firePointer(surface, 'pointermove', 420, 285);
+    firePointer(surface, 'pointerup', 420, 285);
+    await waitFor(() => expect(screen.getByText('追踪链路：起点 → 终点')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: '选择' }));
+    const arrowHitTarget = document.querySelector('.freeform-arrow-hit-target');
+    if (!arrowHitTarget) throw new Error('arrow hit target is missing');
+    fireEvent.click(arrowHitTarget);
+    const initialPath = arrowPath()?.getAttribute('d');
+    firePointer(arrowHitTarget, 'pointerdown', 420, 285);
+    firePointer(surface, 'pointermove', 810, 270);
+    firePointer(surface, 'pointerup', 810, 270);
+
+    await waitFor(() => {
+      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as {
+        arrows?: Array<{ tracked?: boolean; sourceRef?: { kind?: string }; targetRef?: { kind?: string }; sourceStageBlockId?: string; targetStageBlockId?: string }>;
+      };
+      expect(sceneJson.arrows?.[0]).toEqual(
+        expect.objectContaining({
+          tracked: true,
+          sourceRef: expect.objectContaining({ kind: 'stage' }),
+          targetRef: expect.objectContaining({ kind: 'stage' })
+        })
+      );
+      expect(sceneJson.arrows?.[0]?.sourceStageBlockId).toBeTruthy();
+      expect(sceneJson.arrows?.[0]?.targetStageBlockId).toBeTruthy();
+      expect(arrowPath()).toHaveAttribute('d', initialPath ?? '');
+    });
+  });
+
+  test('selected arrows keep automatic bezier routing when their line is dragged', async () => {
+    await renderBoard();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getAllByLabelText('阶段标题')[0], { target: { value: '起点' } });
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getAllByLabelText('阶段标题')[1], { target: { value: '终点' } });
+
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+    setStrokeLayerRect(0, 0, 1800, 1200);
+
+    fireEvent.click(screen.getByRole('button', { name: '箭头' }));
+    const stageCards = document.querySelectorAll('.stage-card-block');
+    firePointer(stageCards[0], 'pointerdown', 220, 220);
+    firePointer(surface, 'pointermove', 420, 285);
+    firePointer(surface, 'pointerup', 420, 285);
+    await waitFor(() => expect(arrowPath()).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: '选择' }));
+    const arrowHitTarget = document.querySelector('.freeform-arrow-hit-target');
+    if (!arrowHitTarget) throw new Error('arrow hit target is missing');
+    fireEvent.click(arrowHitTarget);
+    const initialPath = arrowPath()?.getAttribute('d');
+    expect(screen.queryByLabelText('调整箭头起点')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('调整箭头终点')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('调整箭头控制点 1')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('新增箭头控制点 1')).not.toBeInTheDocument();
+    expect(arrowPath()).toHaveAttribute('stroke', '#38bdf8');
+    firePointer(arrowHitTarget, 'pointerdown', 395, 210);
+    firePointer(surface, 'pointermove', 510, 160);
+    firePointer(surface, 'pointerup', 510, 160);
+
+    await waitFor(() => {
+      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as {
+        arrows?: Array<{ controlPoints?: number[][]; bendPoint?: number[] }>;
+      };
+      expect(sceneJson.arrows?.[0]?.controlPoints).toBeUndefined();
+      expect(sceneJson.arrows?.[0]?.bendPoint).toBeUndefined();
+      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('C'));
+      expect(arrowPath()).toHaveAttribute('d', initialPath ?? '');
+      expect(arrowPath()).toHaveAttribute('stroke', '#38bdf8');
+      expect(arrowPath()).not.toHaveAttribute('d', expect.stringContaining('L 510 160'));
+    });
+  });
+
+  test('selected arrows do not add manual path control points when dragged repeatedly', async () => {
+    await renderBoard();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getAllByLabelText('阶段标题')[0], { target: { value: '起点' } });
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getAllByLabelText('阶段标题')[1], { target: { value: '终点' } });
+
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+    setStrokeLayerRect(0, 0, 1800, 1200);
+
+    fireEvent.click(screen.getByRole('button', { name: '箭头' }));
+    const stageCards = document.querySelectorAll('.stage-card-block');
+    firePointer(stageCards[0], 'pointerdown', 220, 220);
+    firePointer(surface, 'pointermove', 420, 285);
+    firePointer(surface, 'pointerup', 420, 285);
+    await waitFor(() => expect(arrowPath()).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: '选择' }));
+    const arrowHitTarget = document.querySelector('.freeform-arrow-hit-target');
+    if (!arrowHitTarget) throw new Error('arrow hit target is missing');
+    fireEvent.click(arrowHitTarget);
+    const initialPath = arrowPath()?.getAttribute('d');
+
+    firePointer(arrowHitTarget, 'pointerdown', 395, 210);
+    firePointer(surface, 'pointermove', 470, 180);
+    firePointer(surface, 'pointerup', 470, 180);
+
+    firePointer(arrowHitTarget, 'pointerdown', 445, 232);
+    firePointer(surface, 'pointermove', 530, 140);
+    firePointer(surface, 'pointerup', 530, 140);
+
+    await waitFor(() => {
+      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as {
+        arrows?: Array<{ controlPoints?: number[][]; bendPoint?: number[] }>;
+      };
+      expect(sceneJson.arrows?.[0]?.controlPoints).toBeUndefined();
+      expect(sceneJson.arrows?.[0]?.bendPoint).toBeUndefined();
+      expect(arrowPath()).toHaveAttribute('d', initialPath ?? '');
+      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('C'));
+      expect(arrowPath()).not.toHaveAttribute('d', expect.stringContaining('L 470 180 L 530 140'));
+      expect(screen.queryByLabelText('调整箭头控制点 2')).not.toBeInTheDocument();
+    });
+  });
+
+  test('selected arrows ignore line drags instead of storing manual control points', async () => {
+    await renderBoard();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getAllByLabelText('阶段标题')[0], { target: { value: '起点' } });
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getAllByLabelText('阶段标题')[1], { target: { value: '终点' } });
+
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+    setStrokeLayerRect(0, 0, 1800, 1200);
+
+    fireEvent.click(screen.getByRole('button', { name: '箭头' }));
+    const stageCards = document.querySelectorAll('.stage-card-block');
+    firePointer(stageCards[0], 'pointerdown', 220, 220);
+    firePointer(surface, 'pointermove', 420, 285);
+    firePointer(surface, 'pointerup', 420, 285);
+    await waitFor(() => expect(arrowPath()).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: '选择' }));
+    const arrowHitTarget = document.querySelector('.freeform-arrow-hit-target');
+    if (!arrowHitTarget) throw new Error('arrow hit target is missing');
+    fireEvent.click(arrowHitTarget);
+    const initialPath = arrowPath()?.getAttribute('d');
+    expect(arrowPath()).toHaveAttribute('stroke', '#38bdf8');
+    firePointer(arrowHitTarget, 'pointerdown', 390, 255);
+    firePointer(surface, 'pointermove', 500, 185);
+    firePointer(surface, 'pointerup', 500, 185);
+
+    await waitFor(() => {
+      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as {
+        arrows?: Array<{ controlPoints?: number[][]; bendPoint?: number[] }>;
+      };
+      expect(sceneJson.arrows?.[0]?.controlPoints).toBeUndefined();
+      expect(sceneJson.arrows?.[0]?.bendPoint).toBeUndefined();
+      expect(arrowPath()).toHaveAttribute('d', initialPath ?? '');
+      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('C'));
+      expect(arrowPath()).toHaveAttribute('stroke', '#38bdf8');
+    });
+  });
+
+  test('a free arrow endpoint can be dragged later to connect a newly added stage card', async () => {
+    await renderBoard();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getByLabelText('阶段标题'), { target: { value: '起点' } });
+
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+    setStrokeLayerRect(0, 0, 1800, 1200);
+
+    fireEvent.click(screen.getByRole('button', { name: '箭头' }));
+    const firstStageCard = document.querySelector('.stage-card-block');
+    if (!firstStageCard) throw new Error('stage card is missing');
+    firePointer(firstStageCard, 'pointerdown', 220, 220);
+    firePointer(surface, 'pointermove', 560, 240);
+    firePointer(surface, 'pointerup', 560, 240);
+
+    await waitFor(() => {
+      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as {
+        arrows?: Array<{ tracked?: boolean; sourceRef?: { kind?: string }; targetRef?: unknown }>;
+      };
+      expect(sceneJson.arrows?.[0]).toEqual(
+        expect.objectContaining({
+          tracked: false,
+          sourceRef: expect.objectContaining({ kind: 'stage' })
+        })
+      );
+      expect(sceneJson.arrows?.[0]).not.toHaveProperty('targetRef');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getAllByLabelText('阶段标题')[1], { target: { value: '终点' } });
+    fireEvent.click(screen.getByRole('button', { name: '选择' }));
+
+    const anchors = arrowAnchors();
+    expect(anchors).toHaveLength(2);
+    firePointer(anchors[1], 'pointerdown', 560, 240);
+    firePointer(surface, 'pointermove', 430, 235);
+    firePointer(surface, 'pointerup', 430, 235);
+
+    await waitFor(() => {
+      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as {
+        arrows?: Array<{
+          tracked?: boolean;
+          sourceRef?: { kind?: string };
+          targetRef?: { kind?: string };
+          sourceStageBlockId?: string;
+          targetStageBlockId?: string;
+        }>;
+      };
+      expect(sceneJson.arrows?.[0]).toEqual(
+        expect.objectContaining({
+          tracked: true,
+          sourceRef: expect.objectContaining({ kind: 'stage' }),
+          targetRef: expect.objectContaining({ kind: 'stage' }),
+          sourceStageBlockId: expect.any(String),
+          targetStageBlockId: expect.any(String)
+        })
+      );
+      expect(screen.getByText('追踪链路：起点 → 终点')).toBeInTheDocument();
+    });
+  });
+
+  test('eraser removes arrows from their automatic bezier path', async () => {
+    await renderBoard();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getAllByLabelText('阶段标题')[0], { target: { value: '起点' } });
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getAllByLabelText('阶段标题')[1], { target: { value: '终点' } });
+
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+    setStrokeLayerRect(0, 0, 1800, 1200);
+
+    fireEvent.click(screen.getByRole('button', { name: '箭头' }));
+    const stageCards = document.querySelectorAll('.stage-card-block');
+    firePointer(stageCards[0], 'pointerdown', 220, 220);
+    firePointer(surface, 'pointermove', 420, 285);
+    firePointer(surface, 'pointerup', 420, 285);
+    await waitFor(() => expect(arrowPath()).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: '橡皮擦' }));
+    firePointer(surface, 'pointerdown', 395, 260);
+    firePointer(surface, 'pointerup', 395, 260);
+
+    await waitFor(() => {
+      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as { arrows?: unknown[] };
+      expect(sceneJson.arrows).toHaveLength(0);
     });
   });
 
@@ -568,14 +1020,13 @@ describe('BoardWindow freeform board', () => {
     setStrokeLayerRect(0, 0, 1800, 1200);
 
     fireEvent.click(screen.getByRole('button', { name: '箭头' }));
-    const rightConnectors = screen.getAllByLabelText('阶段右连接点');
-    const leftConnectors = screen.getAllByLabelText('阶段左连接点');
-    firePointer(rightConnectors[0], 'pointerdown', 370, 235);
+    const stageCards = document.querySelectorAll('.stage-card-block');
+    firePointer(stageCards[0], 'pointerdown', 220, 220);
     firePointer(surface, 'pointermove', 420, 285);
-    firePointer(leftConnectors[1], 'pointerup', 420, 285);
-    firePointer(rightConnectors[0], 'pointerdown', 370, 235);
+    firePointer(surface, 'pointerup', 420, 285);
+    firePointer(stageCards[0], 'pointerdown', 220, 220);
     firePointer(surface, 'pointermove', 680, 335);
-    firePointer(leftConnectors[2], 'pointerup', 680, 335);
+    firePointer(surface, 'pointerup', 680, 335);
 
     await waitFor(() => {
       const sceneJson = storedState().boardScenes?.[0]?.sceneJson as {
@@ -602,12 +1053,13 @@ describe('BoardWindow freeform board', () => {
     setStrokeLayerRect(0, 0, 1800, 1200);
 
     fireEvent.click(screen.getByRole('button', { name: '箭头' }));
-    firePointer(screen.getAllByLabelText('阶段右连接点')[0], 'pointerdown', 370, 235);
+    const stageCards = document.querySelectorAll('.stage-card-block');
+    firePointer(stageCards[0], 'pointerdown', 220, 220);
     firePointer(surface, 'pointermove', 420, 285);
-    firePointer(screen.getAllByLabelText('阶段左连接点')[1], 'pointerup', 420, 285);
-    firePointer(screen.getAllByLabelText('阶段左连接点')[1], 'pointerdown', 420, 285);
+    firePointer(surface, 'pointerup', 420, 285);
+    firePointer(stageCards[1], 'pointerdown', 450, 270);
     firePointer(surface, 'pointermove', 370, 235);
-    firePointer(screen.getAllByLabelText('阶段右连接点')[0], 'pointerup', 370, 235);
+    firePointer(surface, 'pointerup', 370, 235);
 
     await waitFor(() => {
       const sceneJson = storedState().boardScenes?.[0]?.sceneJson as {
@@ -631,10 +1083,13 @@ describe('BoardWindow freeform board', () => {
     setStrokeLayerRect(0, 0, 1800, 1200);
 
     fireEvent.click(screen.getByRole('button', { name: '箭头' }));
-    expect(screen.getAllByLabelText('便签右连接点')).toHaveLength(1);
-    firePointer(screen.getByLabelText('便签右连接点'), 'pointerdown', 430, 280);
+    expect(screen.queryByLabelText('便签左连接点')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('便签右连接点')).not.toBeInTheDocument();
+    const note = document.querySelector('.freeform-note');
+    if (!note) throw new Error('note is missing');
+    firePointer(note, 'pointerdown', 310, 250);
     firePointer(surface, 'pointermove', 160, 235);
-    firePointer(screen.getByLabelText('阶段左连接点'), 'pointerup', 160, 235);
+    firePointer(surface, 'pointerup', 160, 235);
 
     await waitFor(() => {
       const sceneJson = storedState().boardScenes?.[0]?.sceneJson as {
@@ -672,10 +1127,11 @@ describe('BoardWindow freeform board', () => {
     setStrokeLayerRect(0, 0, 1800, 1200);
 
     fireEvent.click(screen.getByRole('button', { name: '箭头' }));
-    firePointer(screen.getAllByLabelText('阶段右连接点')[0], 'pointerdown', 370, 235);
+    const stageCards = document.querySelectorAll('.stage-card-block');
+    firePointer(stageCards[0], 'pointerdown', 220, 220);
     firePointer(surface, 'pointermove', 420, 285);
-    firePointer(screen.getAllByLabelText('阶段左连接点')[1], 'pointerup', 420, 285);
-    await waitFor(() => expect(document.querySelector('.freeform-arrow line')).toBeInTheDocument());
+    firePointer(surface, 'pointerup', 420, 285);
+    await waitFor(() => expect(arrowPath()).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole('button', { name: '选择' }));
     expect(document.querySelector('.freeform-strokes')).toHaveClass('is-select-mode');
@@ -694,7 +1150,7 @@ describe('BoardWindow freeform board', () => {
     await waitFor(() => {
       const sceneJson = storedState().boardScenes?.[0]?.sceneJson as { arrows?: unknown[] };
       expect(sceneJson.arrows).toHaveLength(1);
-      expect(document.querySelector('.freeform-arrow line')).toBeInTheDocument();
+      expect(arrowPath()).toBeInTheDocument();
     });
   });
 
@@ -711,10 +1167,11 @@ describe('BoardWindow freeform board', () => {
     setStrokeLayerRect(0, 0, 1800, 1200);
 
     fireEvent.click(screen.getByRole('button', { name: '箭头' }));
-    firePointer(screen.getAllByLabelText('阶段右连接点')[0], 'pointerdown', 370, 235);
+    const stageCards = document.querySelectorAll('.stage-card-block');
+    firePointer(stageCards[0], 'pointerdown', 220, 220);
     firePointer(surface, 'pointermove', 420, 285);
-    firePointer(screen.getAllByLabelText('阶段左连接点')[1], 'pointerup', 420, 285);
-    await waitFor(() => expect(document.querySelector('.freeform-arrow line')).toBeInTheDocument());
+    firePointer(surface, 'pointerup', 420, 285);
+    await waitFor(() => expect(arrowPath()).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole('button', { name: '选择' }));
     const firstStageCard = document.querySelector('.stage-card-block');
@@ -740,3 +1197,4 @@ describe('BoardWindow freeform board', () => {
   });
 
 });
+
