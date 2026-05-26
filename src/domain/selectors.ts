@@ -85,7 +85,7 @@ export const getTrackedStagePathText = (state: NoteHelperState, cardId: string):
   const scene = getBoardSceneForCard(state, cardId);
   const stageBlocksById = new Map(getStageBlocksForCard(state, cardId).map((stageBlock) => [stageBlock.id, stageBlock]));
   const links = readTrackedSceneArrows(scene?.sceneJson)
-    .filter((arrow) => arrow.sourceStageBlockId && arrow.targetStageBlockId)
+    .filter((arrow) => arrow.tracked === true && arrow.sourceStageBlockId && arrow.targetStageBlockId)
     .map((arrow) => ({
       source: stageBlocksById.get(arrow.sourceStageBlockId ?? ''),
       target: stageBlocksById.get(arrow.targetStageBlockId ?? '')

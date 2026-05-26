@@ -106,7 +106,9 @@ const usesSemanticBezierControlPoints = (arrow: SceneArrow) =>
   arrow.targetRef?.side === 'top';
 
 const withLegacyStageRelationshipRefs = (arrow: SceneArrow): SceneArrow => {
-  if (arrow.sourceRef || arrow.targetRef || !arrow.sourceStageBlockId || !arrow.targetStageBlockId) return arrow;
+  if (arrow.sourceRef || arrow.targetRef || arrow.tracked !== true || !arrow.sourceStageBlockId || !arrow.targetStageBlockId) {
+    return arrow;
+  }
   return {
     ...arrow,
     sourceRef: { kind: 'stage', id: arrow.sourceStageBlockId, side: 'right' },
@@ -246,7 +248,9 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
   const hasArrowEndpointOnElement = (arrow: SceneArrow, kind: 'stage' | 'note', id: string) =>
     (arrow.sourceRef?.kind === kind && arrow.sourceRef.id === id) ||
     (arrow.targetRef?.kind === kind && arrow.targetRef.id === id) ||
-    (kind === 'stage' && (arrow.sourceStageBlockId === id || arrow.targetStageBlockId === id));
+    (kind === 'stage' &&
+      arrow.tracked === true &&
+      (arrow.sourceStageBlockId === id || arrow.targetStageBlockId === id));
 
   const appendDeleteHistory = (nextScene: Omit<FreeformScene, 'history'>, deletedElementId: string): FreeformScene => ({
     ...nextScene,
@@ -801,11 +805,13 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
   const stageBlockById = new Map(renderedStageBlocks.map((stageBlock) => [stageBlock.id, stageBlock]));
   const linkedStageBlockIds = new Set(
     renderedScene.arrows.flatMap((arrow) =>
-      arrow.sourceStageBlockId && arrow.targetStageBlockId ? [arrow.sourceStageBlockId, arrow.targetStageBlockId] : []
+      arrow.tracked === true && arrow.sourceStageBlockId && arrow.targetStageBlockId
+        ? [arrow.sourceStageBlockId, arrow.targetStageBlockId]
+        : []
     )
   );
   const getRelationshipEndpoints = (arrow: SceneArrow): { start: ScenePoint; end: ScenePoint } | null => {
-    if (!arrow.sourceStageBlockId || !arrow.targetStageBlockId) return null;
+    if (arrow.tracked !== true || !arrow.sourceStageBlockId || !arrow.targetStageBlockId) return null;
     const source = stageBlockById.get(arrow.sourceStageBlockId);
     const target = stageBlockById.get(arrow.targetStageBlockId);
     if (!source || !target) return null;

@@ -115,6 +115,7 @@ const setStrokeLayerRect = (left = 20, top = 30, width = 800, height = 600) => {
 
 const arrowPath = () => document.querySelector('.freeform-arrow > path:not(.freeform-arrow-hit-target)');
 const arrowAnchors = () => document.querySelectorAll('.freeform-arrow-anchor');
+const arrowAnchorHitTargets = () => document.querySelectorAll('.freeform-arrow-anchor-hit-target');
 const pathNumbers = (path: Element | null) => path?.getAttribute('d')?.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
 
 describe('BoardWindow freeform board', () => {
@@ -690,6 +691,51 @@ describe('BoardWindow freeform board', () => {
     });
   });
 
+  test('untracked arrows with stale stage ids do not mark stages as linked', async () => {
+    const state = boardStateFixture();
+    state.stageBlocks = [
+      stageBlockFixture({ id: 'stage_source', sceneElementId: 'scene_stage_source', title: '整理需求', x: 160, y: 160 }),
+      stageBlockFixture({ id: 'stage_target', sceneElementId: 'scene_stage_target', title: '开发验证', x: 420, y: 210 })
+    ];
+    state.boardScenes = [
+      {
+        cardId: 'card_1',
+        sceneJson: {
+          notes: [],
+          texts: [],
+          strokes: [],
+          arrows: [
+            {
+              id: 'arrow_stale_untracked',
+              start: [265, 235],
+              end: [525, 285],
+              color: '#38bdf8',
+              width: 2,
+              tracked: false,
+              sourceStageBlockId: 'stage_source',
+              targetStageBlockId: 'stage_target'
+            }
+          ],
+          history: [{ kind: 'arrow', id: 'arrow_stale_untracked' }],
+          pan: [0, 0],
+          zoom: 1
+        },
+        updatedAt: '2026-05-20T00:00:00.000Z',
+        sync: sync(1)
+      }
+    ];
+
+    await renderBoardWithState(state);
+
+    await waitFor(() => {
+      expect(screen.queryByText(/追踪链路/)).not.toBeInTheDocument();
+      expect(document.querySelectorAll('.stage-card-block.is-linked')).toHaveLength(0);
+      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('M 275 237 C'));
+      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('515 283'));
+      expect(arrowPath()).not.toHaveAttribute('d', expect.stringContaining('M 377 242 C'));
+    });
+  });
+
   test('arrow tool connects stage cards through the card body without visible connectors', async () => {
     await renderBoard();
 
@@ -1116,6 +1162,55 @@ describe('BoardWindow freeform board', () => {
     });
   });
 
+  test('a free arrow endpoint can be dragged from its larger hit target without binding to a stage', async () => {
+    await renderBoard();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getByLabelText('阶段标题'), { target: { value: '起点' } });
+
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+    setStrokeLayerRect(0, 0, 1800, 1200);
+
+    fireEvent.click(screen.getByRole('button', { name: '箭头' }));
+    const firstStageCard = document.querySelector('.stage-card-block');
+    if (!firstStageCard) throw new Error('stage card is missing');
+    firePointer(firstStageCard, 'pointerdown', 220, 220);
+    firePointer(surface, 'pointermove', 560, 240);
+    firePointer(surface, 'pointerup', 560, 240);
+
+    await waitFor(() => expect(arrowAnchorHitTargets()).toHaveLength(2));
+
+    fireEvent.click(screen.getByRole('button', { name: '选择' }));
+    const hitTargets = arrowAnchorHitTargets();
+    firePointer(hitTargets[1], 'pointerdown', 560, 240);
+    firePointer(surface, 'pointermove', 640, 300);
+    firePointer(surface, 'pointerup', 640, 300);
+
+    await waitFor(() => {
+      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as {
+        arrows?: Array<{
+          end?: number[];
+          tracked?: boolean;
+          sourceRef?: { kind?: string };
+          targetRef?: unknown;
+          sourceStageBlockId?: string;
+          targetStageBlockId?: string;
+        }>;
+      };
+      expect(sceneJson.arrows?.[0]).toEqual(
+        expect.objectContaining({
+          end: [640, 300],
+          tracked: false,
+          sourceRef: expect.objectContaining({ kind: 'stage' })
+        })
+      );
+      expect(sceneJson.arrows?.[0]).not.toHaveProperty('targetRef');
+      expect(sceneJson.arrows?.[0]?.sourceStageBlockId).toBeUndefined();
+      expect(sceneJson.arrows?.[0]?.targetStageBlockId).toBeUndefined();
+    });
+  });
+
   test('reconnecting a tracked stage arrow endpoint to a note clears tracking and moves the stage anchor to bottom', async () => {
     await renderBoard();
 
@@ -1475,6 +1570,55 @@ describe('BoardWindow freeform board', () => {
       const state = storedState();
       const sceneJson = state.boardScenes?.[0]?.sceneJson as { arrows?: unknown[] };
       expect(state.stageBlocks).toHaveLength(2);
+      expect(sceneJson.arrows).toHaveLength(1);
+    });
+  });
+
+  test('deleting a stage does not remove untracked arrows that only have stale stage ids', async () => {
+    const state = boardStateFixture();
+    state.stageBlocks = [
+      stageBlockFixture({ id: 'stage_source', sceneElementId: 'scene_stage_source', title: '整理需求', x: 160, y: 160 }),
+      stageBlockFixture({ id: 'stage_target', sceneElementId: 'scene_stage_target', title: '开发验证', x: 420, y: 210 })
+    ];
+    state.boardScenes = [
+      {
+        cardId: 'card_1',
+        sceneJson: {
+          notes: [],
+          texts: [],
+          strokes: [],
+          arrows: [
+            {
+              id: 'arrow_stale_untracked',
+              start: [265, 235],
+              end: [525, 285],
+              color: '#38bdf8',
+              width: 2,
+              tracked: false,
+              sourceStageBlockId: 'stage_source',
+              targetStageBlockId: 'stage_target'
+            }
+          ],
+          history: [{ kind: 'arrow', id: 'arrow_stale_untracked' }],
+          pan: [0, 0],
+          zoom: 1
+        },
+        updatedAt: '2026-05-20T00:00:00.000Z',
+        sync: sync(1)
+      }
+    ];
+
+    await renderBoardWithState(state);
+
+    const stageCards = document.querySelectorAll('.stage-card-block');
+    fireEvent.click(screen.getByRole('button', { name: '选择' }));
+    fireEvent.click(stageCards[0]);
+    fireEvent.click(screen.getByRole('button', { name: '删除选中元素' }));
+
+    await waitFor(() => {
+      const nextState = storedState();
+      const sceneJson = nextState.boardScenes?.[0]?.sceneJson as { arrows?: unknown[] };
+      expect(nextState.stageBlocks).toHaveLength(1);
       expect(sceneJson.arrows).toHaveLength(1);
     });
   });
