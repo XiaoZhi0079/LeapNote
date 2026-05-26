@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { NoteHelperStoreProvider } from '../../app/NoteHelperStore';
-import type { NoteHelperState } from '../../domain/types';
+import type { NoteHelperState, StageCardBlock } from '../../domain/types';
 import { BoardWindow } from './BoardWindow';
 
 const sync = (revision: number) => ({
@@ -37,6 +37,32 @@ const boardStateFixture = (): NoteHelperState => ({
 const renderBoard = async () => {
   localStorage.clear();
   localStorage.setItem('notehelper.state', JSON.stringify(boardStateFixture()));
+  render(
+    <NoteHelperStoreProvider>
+      <BoardWindow cardId="card_1" />
+    </NoteHelperStoreProvider>
+  );
+  await waitFor(() => expect(screen.getByText('完成公测发布')).toBeInTheDocument());
+};
+
+const stageBlockFixture = (overrides: Partial<StageCardBlock>): StageCardBlock => ({
+  id: 'stage_1',
+  cardId: 'card_1',
+  sceneElementId: 'scene_stage_1',
+  title: '阶段',
+  note: '',
+  x: 160,
+  y: 160,
+  colorStatus: 'default',
+  createdAt: '2026-05-20T00:00:00.000Z',
+  updatedAt: '2026-05-20T00:00:00.000Z',
+  sync: sync(1),
+  ...overrides
+});
+
+const renderBoardWithState = async (state: NoteHelperState) => {
+  localStorage.clear();
+  localStorage.setItem('notehelper.state', JSON.stringify(state));
   render(
     <NoteHelperStoreProvider>
       <BoardWindow cardId="card_1" />
@@ -619,6 +645,51 @@ describe('BoardWindow freeform board', () => {
     });
   });
 
+  test('legacy tracked stage arrows without refs still render as workflow links', async () => {
+    const state = boardStateFixture();
+    state.stageBlocks = [
+      stageBlockFixture({ id: 'stage_source', sceneElementId: 'scene_stage_source', title: '整理需求', x: 160, y: 160 }),
+      stageBlockFixture({ id: 'stage_target', sceneElementId: 'scene_stage_target', title: '开发验证', x: 420, y: 210 })
+    ];
+    state.boardScenes = [
+      {
+        cardId: 'card_1',
+        sceneJson: {
+          notes: [],
+          texts: [],
+          strokes: [],
+          arrows: [
+            {
+              id: 'arrow_legacy',
+              start: [265, 235],
+              end: [525, 285],
+              color: '#38bdf8',
+              width: 2,
+              tracked: true,
+              sourceStageBlockId: 'stage_source',
+              targetStageBlockId: 'stage_target'
+            }
+          ],
+          history: [{ kind: 'arrow', id: 'arrow_legacy' }],
+          pan: [0, 0],
+          zoom: 1
+        },
+        updatedAt: '2026-05-20T00:00:00.000Z',
+        sync: sync(1)
+      }
+    ];
+
+    await renderBoardWithState(state);
+
+    await waitFor(() => {
+      expect(screen.getByText('追踪链路：整理需求 → 开发验证')).toBeInTheDocument();
+      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('M 377 242 C'));
+      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('413 278'));
+      expect(arrowPath()).toHaveAttribute('stroke', '#38bdf8');
+      expect(arrowAnchors()).toHaveLength(2);
+    });
+  });
+
   test('arrow tool connects stage cards through the card body without visible connectors', async () => {
     await renderBoard();
 
@@ -1116,6 +1187,58 @@ describe('BoardWindow freeform board', () => {
     fireEvent.click(screen.getByRole('button', { name: '橡皮擦' }));
     firePointer(surface, 'pointerdown', 395, 260);
     firePointer(surface, 'pointerup', 395, 260);
+
+    await waitFor(() => {
+      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as { arrows?: unknown[] };
+      expect(sceneJson.arrows).toHaveLength(0);
+    });
+  });
+
+  test('eraser samples normalized annotation paths for stale stage-to-note arrows', async () => {
+    const state = boardStateFixture();
+    state.stageBlocks = [stageBlockFixture({ id: 'stage_source', sceneElementId: 'scene_stage_source', title: '验证', x: 160, y: 160 })];
+    state.boardScenes = [
+      {
+        cardId: 'card_1',
+        sceneJson: {
+          notes: [{ id: 'note_1', text: '补充说明', x: 260, y: 220 }],
+          texts: [],
+          strokes: [],
+          arrows: [
+            {
+              id: 'arrow_stale_stage_note',
+              start: [370, 235],
+              end: [260, 272],
+              color: '#0f766e',
+              width: 3,
+              tracked: false,
+              sourceRef: { kind: 'stage', id: 'stage_source', side: 'right' },
+              targetRef: { kind: 'note', id: 'note_1', side: 'left' }
+            }
+          ],
+          history: [{ kind: 'arrow', id: 'arrow_stale_stage_note' }],
+          pan: [0, 0],
+          zoom: 1
+        },
+        updatedAt: '2026-05-20T00:00:00.000Z',
+        sync: sync(1)
+      }
+    ];
+
+    await renderBoardWithState(state);
+
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+    setStrokeLayerRect(0, 0, 1800, 1200);
+    await waitFor(() => {
+      expect(Number(arrowAnchors()[0]?.getAttribute('cy'))).toBeGreaterThan(300);
+      const numbers = pathNumbers(arrowPath());
+      expect(numbers[3]).toBeGreaterThan(numbers[1]);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '橡皮擦' }));
+    firePointer(surface, 'pointerdown', 258, 312);
+    firePointer(surface, 'pointerup', 258, 312);
 
     await waitFor(() => {
       const sceneJson = storedState().boardScenes?.[0]?.sceneJson as { arrows?: unknown[] };

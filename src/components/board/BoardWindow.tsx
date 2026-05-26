@@ -105,6 +105,15 @@ const usesSemanticBezierControlPoints = (arrow: SceneArrow) =>
   arrow.sourceRef?.side === 'top' ||
   arrow.targetRef?.side === 'top';
 
+const withLegacyStageRelationshipRefs = (arrow: SceneArrow): SceneArrow => {
+  if (arrow.sourceRef || arrow.targetRef || !arrow.sourceStageBlockId || !arrow.targetStageBlockId) return arrow;
+  return {
+    ...arrow,
+    sourceRef: { kind: 'stage', id: arrow.sourceStageBlockId, side: 'right' },
+    targetRef: { kind: 'stage', id: arrow.targetStageBlockId, side: 'left' }
+  };
+};
+
 const getAutomaticArrowPath = (arrow: SceneArrow, start: ScenePoint, end: ScenePoint) => {
   const controlPoints = usesSemanticBezierControlPoints(arrow)
     ? getSemanticBezierControlPoints(arrow, start, end)
@@ -331,11 +340,12 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     });
 
     const nextArrows = latestSceneRef.current.arrows.filter((arrow) => {
-      const resolvedEndpoints = resolveFloatingArrowEndpoints(stageBlocks, latestSceneRef.current.notes, arrow);
+      const normalizedArrow = normalizeArrowSemantics(stageBlocks, latestSceneRef.current.notes, withLegacyStageRelationshipRefs(arrow));
+      const resolvedEndpoints = resolveFloatingArrowEndpoints(stageBlocks, latestSceneRef.current.notes, normalizedArrow);
       const arrowStart = resolvedEndpoints?.start ?? arrow.start;
       const arrowEnd = resolvedEndpoints?.end ?? arrow.end;
       const connectorEndpoints = getBufferedConnectorEndpoints(arrowStart, arrowEnd);
-      const arrowPoints = getAutomaticArrowPathPoints(arrow, connectorEndpoints.start, connectorEndpoints.end);
+      const arrowPoints = getAutomaticArrowPathPoints(normalizedArrow, connectorEndpoints.start, connectorEndpoints.end);
       const eraseRadius = Math.max(16, arrow.width * 3);
       const shouldKeep = arrowPoints.every((arrowPoint, index) => {
         if (index === 0) return true;
@@ -828,7 +838,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     return { ...arrow, ...endpoints };
   };
   const renderedArrows = (draftArrowRef.current ? [...renderedScene.arrows, draftArrowRef.current] : renderedScene.arrows)
-    .map((arrow) => normalizeArrowSemantics(renderedStageBlocks, renderedScene.notes, arrow))
+    .map((arrow) => normalizeArrowSemantics(renderedStageBlocks, renderedScene.notes, withLegacyStageRelationshipRefs(arrow)))
     .map(renderArrow);
   const getArrowConnectorEndpoints = (arrow: SceneArrow) => getBufferedConnectorEndpoints(arrow.start, arrow.end);
   const getArrowPath = (arrow: SceneArrow) => {
