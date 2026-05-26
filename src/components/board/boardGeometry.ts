@@ -97,7 +97,11 @@ const normalizeConnectorSide = (
   side: SceneArrowEndpointRef['side'] | undefined,
   fallbackPoint: ScenePoint
 ): ConnectorSide => {
-  if (bounds.kind === 'stage') return normalizeStageSide(bounds, fallbackPoint);
+  if (bounds.kind === 'stage') {
+    if (side === 'bottom') return 'bottom';
+    if (side === 'left' || side === 'right') return side;
+    return normalizeStageSide(bounds, fallbackPoint);
+  }
   return side ?? sideTowardPoint(bounds, fallbackPoint);
 };
 
@@ -106,6 +110,136 @@ const pointOnBoundsSide = (bounds: ElementBounds, side: ConnectorSide): ScenePoi
   if (side === 'right') return [bounds.x + bounds.width, bounds.y + bounds.height / 2];
   if (side === 'top') return [bounds.x + bounds.width / 2, bounds.y];
   return [bounds.x + bounds.width / 2, bounds.y + bounds.height];
+};
+
+type ArrowEndpointKey = 'sourceRef' | 'targetRef';
+
+const endpointPoint = (arrow: SceneArrow, key: ArrowEndpointKey): ScenePoint =>
+  key === 'sourceRef' ? arrow.start : arrow.end;
+
+const oppositeEndpointPoint = (arrow: SceneArrow, key: ArrowEndpointKey): ScenePoint =>
+  key === 'sourceRef' ? arrow.end : arrow.start;
+
+const getRefBounds = (
+  stageBlocks: StageCardBlock[],
+  notes: SceneNote[],
+  ref: SceneArrowEndpointRef | undefined
+) => (ref ? getElementBounds(stageBlocks, notes, ref) : null);
+
+const closestNoteSideToPoint = (noteBounds: ElementBounds, point: ScenePoint): ConnectorSide =>
+  sideTowardPoint(noteBounds, point);
+
+const stageSideFromDrag = (_stageBounds: ElementBounds, from: ScenePoint, to: ScenePoint): ConnectorSide => {
+  const dx = to[0] - from[0];
+  const dy = to[1] - from[1];
+  if (Math.abs(dy) > Math.abs(dx) && dy > 0) return 'bottom';
+  if (Math.abs(dx) > 0) return dx > 0 ? 'right' : 'left';
+  return 'right';
+};
+
+const clearTrackedFields = (arrow: SceneArrow): SceneArrow => ({
+  ...arrow,
+  tracked: false,
+  sourceStageBlockId: undefined,
+  targetStageBlockId: undefined
+});
+
+export const normalizeArrowSemantics = (
+  stageBlocks: StageCardBlock[],
+  notes: SceneNote[],
+  arrow: SceneArrow
+): SceneArrow => {
+  const sourceBounds = getRefBounds(stageBlocks, notes, arrow.sourceRef);
+  const targetBounds = getRefBounds(stageBlocks, notes, arrow.targetRef);
+
+  if (sourceBounds && targetBounds && sourceBounds.kind === 'stage' && targetBounds.kind === 'stage') {
+    return {
+      ...arrow,
+      tracked: true,
+      sourceRef: { kind: 'stage', id: sourceBounds.id, side: 'right' },
+      targetRef: { kind: 'stage', id: targetBounds.id, side: 'left' },
+      sourceStageBlockId: sourceBounds.id,
+      targetStageBlockId: targetBounds.id
+    };
+  }
+
+  if (sourceBounds && targetBounds && sourceBounds.kind === 'stage' && targetBounds.kind === 'note') {
+    const stageBottom = pointOnBoundsSide(sourceBounds, 'bottom');
+    return clearTrackedFields({
+      ...arrow,
+      sourceRef: { kind: 'stage', id: sourceBounds.id, side: 'bottom' },
+      targetRef: {
+        kind: 'note',
+        id: targetBounds.id,
+        side: closestNoteSideToPoint(targetBounds, stageBottom)
+      }
+    });
+  }
+
+  if (sourceBounds && targetBounds && sourceBounds.kind === 'note' && targetBounds.kind === 'stage') {
+    const stageBottom = pointOnBoundsSide(targetBounds, 'bottom');
+    return clearTrackedFields({
+      ...arrow,
+      sourceRef: {
+        kind: 'note',
+        id: sourceBounds.id,
+        side: closestNoteSideToPoint(sourceBounds, stageBottom)
+      },
+      targetRef: { kind: 'stage', id: targetBounds.id, side: 'bottom' }
+    });
+  }
+
+  if (sourceBounds && targetBounds) {
+    return clearTrackedFields({
+      ...arrow,
+      sourceRef: {
+        kind: sourceBounds.kind,
+        id: sourceBounds.id,
+        side: normalizeConnectorSide(sourceBounds, arrow.sourceRef?.side, boundsCenter(targetBounds))
+      },
+      targetRef: {
+        kind: targetBounds.kind,
+        id: targetBounds.id,
+        side: normalizeConnectorSide(targetBounds, arrow.targetRef?.side, boundsCenter(sourceBounds))
+      }
+    });
+  }
+
+  if (sourceBounds && arrow.sourceRef) {
+    return clearTrackedFields({
+      ...arrow,
+      sourceRef: {
+        kind: sourceBounds.kind,
+        id: sourceBounds.id,
+        side:
+          sourceBounds.kind === 'stage'
+            ? stageSideFromDrag(sourceBounds, endpointPoint(arrow, 'sourceRef'), oppositeEndpointPoint(arrow, 'sourceRef'))
+            : normalizeConnectorSide(sourceBounds, arrow.sourceRef.side, arrow.end)
+      },
+      targetRef: undefined
+    });
+  }
+
+  if (targetBounds && arrow.targetRef) {
+    return clearTrackedFields({
+      ...arrow,
+      sourceRef: undefined,
+      targetRef: {
+        kind: targetBounds.kind,
+        id: targetBounds.id,
+        side:
+          targetBounds.kind === 'stage'
+            ? stageSideFromDrag(targetBounds, endpointPoint(arrow, 'targetRef'), oppositeEndpointPoint(arrow, 'targetRef'))
+            : normalizeConnectorSide(targetBounds, arrow.targetRef.side, arrow.start)
+      }
+    });
+  }
+
+  return clearTrackedFields({
+    ...arrow,
+    sourceRef: undefined,
+    targetRef: undefined
+  });
 };
 
 export const getConnectableElementRefAtPoint = (
@@ -186,11 +320,12 @@ export const resolveFloatingArrowEndpoints = (
   notes: SceneNote[],
   arrow: SceneArrow
 ): { start: ScenePoint; end: ScenePoint } | null => {
-  const sourceBounds = arrow.sourceRef ? getElementBounds(stageBlocks, notes, arrow.sourceRef) : null;
-  const targetBounds = arrow.targetRef ? getElementBounds(stageBlocks, notes, arrow.targetRef) : null;
+  const normalizedArrow = normalizeArrowSemantics(stageBlocks, notes, arrow);
+  const sourceBounds = getRefBounds(stageBlocks, notes, normalizedArrow.sourceRef);
+  const targetBounds = getRefBounds(stageBlocks, notes, normalizedArrow.targetRef);
 
   if (sourceBounds && targetBounds) {
-    if (sourceBounds.kind === 'stage' && targetBounds.kind === 'stage' && arrow.tracked) {
+    if (sourceBounds.kind === 'stage' && targetBounds.kind === 'stage' && normalizedArrow.tracked) {
       return {
         start: pointOnBoundsSide(sourceBounds, 'right'),
         end: pointOnBoundsSide(targetBounds, 'left')
@@ -201,23 +336,23 @@ export const resolveFloatingArrowEndpoints = (
     return {
       start: pointOnBoundsSide(
         sourceBounds,
-        normalizeConnectorSide(sourceBounds, arrow.sourceRef?.side, targetCenter)
+        normalizeConnectorSide(sourceBounds, normalizedArrow.sourceRef?.side, targetCenter)
       ),
-      end: pointOnBoundsSide(targetBounds, normalizeConnectorSide(targetBounds, arrow.targetRef?.side, sourceCenter))
+      end: pointOnBoundsSide(targetBounds, normalizeConnectorSide(targetBounds, normalizedArrow.targetRef?.side, sourceCenter))
     };
   }
 
   if (sourceBounds) {
     return {
-      start: pointOnBoundsSide(sourceBounds, normalizeConnectorSide(sourceBounds, arrow.sourceRef?.side, arrow.end)),
-      end: arrow.end
+      start: pointOnBoundsSide(sourceBounds, normalizeConnectorSide(sourceBounds, normalizedArrow.sourceRef?.side, normalizedArrow.end)),
+      end: normalizedArrow.end
     };
   }
 
   if (targetBounds) {
     return {
-      start: arrow.start,
-      end: pointOnBoundsSide(targetBounds, normalizeConnectorSide(targetBounds, arrow.targetRef?.side, arrow.start))
+      start: normalizedArrow.start,
+      end: pointOnBoundsSide(targetBounds, normalizeConnectorSide(targetBounds, normalizedArrow.targetRef?.side, normalizedArrow.start))
     };
   }
 
@@ -225,28 +360,13 @@ export const resolveFloatingArrowEndpoints = (
 };
 
 export const withStageConnections = (stageBlocks: StageCardBlock[], arrow: SceneArrow): SceneArrow => {
-  if (arrow.sourceRef || arrow.targetRef) {
-    const isTrackedStageArrow = arrow.sourceRef?.kind === 'stage' && arrow.targetRef?.kind === 'stage';
-    return {
-      ...arrow,
-      tracked: isTrackedStageArrow,
-      sourceRef: isTrackedStageArrow && arrow.sourceRef ? { ...arrow.sourceRef, side: 'right' } : arrow.sourceRef,
-      targetRef: isTrackedStageArrow && arrow.targetRef ? { ...arrow.targetRef, side: 'left' } : arrow.targetRef,
-      sourceStageBlockId: isTrackedStageArrow ? arrow.sourceRef?.id : undefined,
-      targetStageBlockId: isTrackedStageArrow ? arrow.targetRef?.id : undefined
-    };
-  }
-  const sourceStage = findStageBlockAtPoint(stageBlocks, arrow.start);
-  const targetStage = findStageBlockAtPoint(stageBlocks, arrow.end);
-  const isTrackedStageArrow = Boolean(sourceStage && targetStage);
-  return {
+  const sourceStage = arrow.sourceRef ? undefined : findStageBlockAtPoint(stageBlocks, arrow.start);
+  const targetStage = arrow.targetRef ? undefined : findStageBlockAtPoint(stageBlocks, arrow.end);
+  return normalizeArrowSemantics(stageBlocks, [], {
     ...arrow,
-    tracked: isTrackedStageArrow,
-    sourceRef: isTrackedStageArrow && sourceStage ? { kind: 'stage', id: sourceStage.id, side: 'right' } : arrow.sourceRef,
-    targetRef: isTrackedStageArrow && targetStage ? { kind: 'stage', id: targetStage.id, side: 'left' } : arrow.targetRef,
-    sourceStageBlockId: isTrackedStageArrow ? sourceStage?.id : undefined,
-    targetStageBlockId: isTrackedStageArrow ? targetStage?.id : undefined
-  };
+    sourceRef: arrow.sourceRef ?? (sourceStage ? { kind: 'stage', id: sourceStage.id, side: 'right' } : undefined),
+    targetRef: arrow.targetRef ?? (targetStage ? { kind: 'stage', id: targetStage.id, side: 'left' } : undefined)
+  });
 };
 
 export const pointDistanceToSegment = (point: ScenePoint, start: ScenePoint, end: ScenePoint) => {
