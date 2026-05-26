@@ -89,6 +89,7 @@ const setStrokeLayerRect = (left = 20, top = 30, width = 800, height = 600) => {
 
 const arrowPath = () => document.querySelector('.freeform-arrow > path:not(.freeform-arrow-hit-target)');
 const arrowAnchors = () => document.querySelectorAll('.freeform-arrow-anchor');
+const pathNumbers = (path: Element | null) => path?.getAttribute('d')?.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
 
 describe('BoardWindow freeform board', () => {
   beforeEach(() => {
@@ -765,8 +766,31 @@ describe('BoardWindow freeform board', () => {
       expect(sceneJson.arrows?.[0]?.sourceStageBlockId).toBeUndefined();
       expect(sceneJson.arrows?.[0]?.targetStageBlockId).toBeUndefined();
       expect(Number(arrowAnchors()[0]?.getAttribute('cy'))).toBeGreaterThan(300);
+      const numbers = pathNumbers(arrowPath());
+      expect(numbers[3]).toBeGreaterThan(numbers[1]);
       expect(screen.queryByText(/追踪链路/)).not.toBeInTheDocument();
     });
+  });
+
+  test('dragging from a stage to a note previews annotation target and bottom anchor classes', async () => {
+    await renderBoard();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.click(screen.getByRole('button', { name: '新增便签' }));
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+    setStrokeLayerRect(0, 0, 1800, 1200);
+
+    fireEvent.click(screen.getByRole('button', { name: '箭头' }));
+    const stageCard = document.querySelector('.stage-card-block');
+    const noteCard = document.querySelector('.freeform-note');
+    if (!stageCard || !noteCard) throw new Error('board elements are missing');
+
+    firePointer(stageCard, 'pointerdown', 220, 220);
+    firePointer(surface, 'pointermove', 260, 350);
+
+    expect(stageCard).toHaveClass('is-using-bottom-anchor');
+    expect(noteCard).toHaveClass('is-arrow-target-annotation');
   });
 
   test('dragging a selected arrow line does not rebind or reshape the automatic connection', async () => {

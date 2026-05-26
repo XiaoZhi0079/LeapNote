@@ -6,6 +6,8 @@ type FreeformNoteProps = {
   isArrowToolActive: boolean;
   isSelected: boolean;
   isArrowTarget: boolean;
+  arrowRelation: 'free' | 'flow' | 'annotation';
+  activeAnchorSide: 'left' | 'right' | 'top' | 'bottom' | null;
   onSelect(noteId: string): void;
   onChange(noteId: string, text: string): void;
   onDragStart(noteId: string, event: PointerEvent<HTMLElement>): void;
@@ -17,13 +19,15 @@ export const FreeformNote = ({
   isArrowToolActive,
   isSelected,
   isArrowTarget,
+  arrowRelation,
+  activeAnchorSide,
   onSelect,
   onChange,
   onDragStart,
   onArrowStart
 }: FreeformNoteProps) => (
   <label
-    className={`freeform-note ${isSelected ? 'is-selected' : ''} ${isArrowTarget ? 'is-arrow-target' : ''}`}
+    className={`freeform-note ${isSelected ? 'is-selected' : ''} ${isArrowTarget ? 'is-arrow-target' : ''} ${isArrowTarget && arrowRelation === 'flow' ? 'is-arrow-target-flow' : ''} ${isArrowTarget && arrowRelation === 'annotation' ? 'is-arrow-target-annotation' : ''} ${activeAnchorSide ? `is-using-${activeAnchorSide}-anchor` : ''}`}
     style={{ left: note.x, top: note.y }}
     onClick={() => onSelect(note.id)}
     onPointerDown={(event) => {

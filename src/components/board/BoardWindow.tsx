@@ -79,8 +79,36 @@ const getHorizontalBezierControlPoints = (start: ScenePoint, end: ScenePoint) =>
   };
 };
 
-const getAutomaticArrowPath = (start: ScenePoint, end: ScenePoint) => {
-  const controlPoints = getHorizontalBezierControlPoints(start, end);
+const getSideVector = (side: SceneArrowEndpointRef['side'] | undefined): ScenePoint => {
+  if (side === 'left') return [-1, 0];
+  if (side === 'right') return [1, 0];
+  if (side === 'top') return [0, -1];
+  if (side === 'bottom') return [0, 1];
+  return [1, 0];
+};
+
+const getSemanticBezierControlPoints = (arrow: SceneArrow, start: ScenePoint, end: ScenePoint) => {
+  const dx = end[0] - start[0];
+  const dy = end[1] - start[1];
+  const handle = clamp(Math.max(Math.abs(dx), Math.abs(dy)) * 0.42, 36, 150);
+  const sourceVector = getSideVector(arrow.sourceRef?.side);
+  const targetVector = getSideVector(arrow.targetRef?.side);
+  return {
+    first: [start[0] + sourceVector[0] * handle, start[1] + sourceVector[1] * handle] as ScenePoint,
+    second: [end[0] + targetVector[0] * handle, end[1] + targetVector[1] * handle] as ScenePoint
+  };
+};
+
+const usesSemanticBezierControlPoints = (arrow: SceneArrow) =>
+  arrow.sourceRef?.side === 'bottom' ||
+  arrow.targetRef?.side === 'bottom' ||
+  arrow.sourceRef?.side === 'top' ||
+  arrow.targetRef?.side === 'top';
+
+const getAutomaticArrowPath = (arrow: SceneArrow, start: ScenePoint, end: ScenePoint) => {
+  const controlPoints = usesSemanticBezierControlPoints(arrow)
+    ? getSemanticBezierControlPoints(arrow, start, end)
+    : getHorizontalBezierControlPoints(start, end);
   return `${pointPathCommand('M', start)} C ${Math.round(controlPoints.first[0])} ${Math.round(controlPoints.first[1])} ${Math.round(controlPoints.second[0])} ${Math.round(controlPoints.second[1])} ${Math.round(end[0])} ${Math.round(end[1])}`;
 };
 
@@ -92,8 +120,10 @@ const getCubicBezierPoint = (start: ScenePoint, first: ScenePoint, second: Scene
   ];
 };
 
-const getAutomaticArrowPathPoints = (start: ScenePoint, end: ScenePoint): ScenePoint[] => {
-  const controlPoints = getHorizontalBezierControlPoints(start, end);
+const getAutomaticArrowPathPoints = (arrow: SceneArrow, start: ScenePoint, end: ScenePoint): ScenePoint[] => {
+  const controlPoints = usesSemanticBezierControlPoints(arrow)
+    ? getSemanticBezierControlPoints(arrow, start, end)
+    : getHorizontalBezierControlPoints(start, end);
   return Array.from({ length: 13 }, (_, index) => getCubicBezierPoint(start, controlPoints.first, controlPoints.second, end, index / 12));
 };
 
@@ -118,7 +148,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
   const [activeTool, setActiveTool] = useState<BoardTool>('select');
   const [selectedElement, setSelectedElement] = useState<BoardElementSelection | null>(null);
   const [activeArrowTarget, setActiveArrowTarget] = useState<SceneArrowEndpointRef | null>(null);
-  const [, setActiveArrowRelation] = useState<ArrowPreviewRelation>('free');
+  const [activeArrowRelation, setActiveArrowRelation] = useState<ArrowPreviewRelation>('free');
   const [stageDragPreview, setStageDragPreview] = useState<{ stageBlockId: string; x: number; y: number } | null>(null);
   const [noteDragPreview, setNoteDragPreview] = useState<{ noteId: string; x: number; y: number } | null>(null);
   const [panPreview, setPanPreview] = useState<ScenePoint | null>(null);
@@ -305,7 +335,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
       const arrowStart = resolvedEndpoints?.start ?? arrow.start;
       const arrowEnd = resolvedEndpoints?.end ?? arrow.end;
       const connectorEndpoints = getBufferedConnectorEndpoints(arrowStart, arrowEnd);
-      const arrowPoints = getAutomaticArrowPathPoints(connectorEndpoints.start, connectorEndpoints.end);
+      const arrowPoints = getAutomaticArrowPathPoints(arrow, connectorEndpoints.start, connectorEndpoints.end);
       const eraseRadius = Math.max(16, arrow.width * 3);
       const shouldKeep = arrowPoints.every((arrowPoint, index) => {
         if (index === 0) return true;
@@ -803,7 +833,15 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
   const getArrowConnectorEndpoints = (arrow: SceneArrow) => getBufferedConnectorEndpoints(arrow.start, arrow.end);
   const getArrowPath = (arrow: SceneArrow) => {
     const endpoints = getArrowConnectorEndpoints(arrow);
-    return getAutomaticArrowPath(endpoints.start, endpoints.end);
+    return getAutomaticArrowPath(arrow, endpoints.start, endpoints.end);
+  };
+  const activeArrowAnchorSideFor = (kind: 'stage' | 'note', id: string): SceneArrowEndpointRef['side'] | null => {
+    const activeArrow = arrowEndpointDragPreview ?? draftArrowRef.current;
+    if (!activeArrow) return null;
+    const normalizedArrow = normalizeArrowSemantics(renderedStageBlocks, renderedScene.notes, activeArrow);
+    if (normalizedArrow.sourceRef?.kind === kind && normalizedArrow.sourceRef.id === id) return normalizedArrow.sourceRef.side;
+    if (normalizedArrow.targetRef?.kind === kind && normalizedArrow.targetRef.id === id) return normalizedArrow.targetRef.side;
+    return null;
   };
   const gridSize = gridBaseSize * zoom;
   const canvasStyle = {
@@ -926,6 +964,8 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
                 isArrowToolActive={activeTool === 'arrow'}
                 isArrowTarget={activeArrowTarget?.kind === 'note' && activeArrowTarget.id === note.id}
                 isSelected={selectedElement?.kind === 'note' && selectedElement.id === note.id}
+                arrowRelation={activeArrowRelation}
+                activeAnchorSide={activeArrowAnchorSideFor('note', note.id)}
                 onSelect={(noteId) => setSelectedElement({ kind: 'note', id: noteId })}
                 onChange={updateNote}
                 onDragStart={(noteId, event) => beginNoteDrag(event, noteId)}
@@ -941,6 +981,8 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
                 isLinked={linkedStageBlockIds.has(stageBlock.id)}
                 isArrowTarget={activeArrowTarget?.kind === 'stage' && activeArrowTarget.id === stageBlock.id}
                 isSelected={selectedElement?.kind === 'stage' && selectedElement.id === stageBlock.id}
+                arrowRelation={activeArrowRelation}
+                activeAnchorSide={activeArrowAnchorSideFor('stage', stageBlock.id)}
                 onSelect={(stageBlockId) => setSelectedElement({ kind: 'stage', id: stageBlockId })}
                 onUpdate={updateStageCardBlockAction}
                 onDragStart={(stageBlockId, event) => beginStageDrag(event, stageBlockId)}
