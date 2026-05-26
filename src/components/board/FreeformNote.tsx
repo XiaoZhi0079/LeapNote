@@ -41,5 +41,6 @@ export const FreeformNote = ({
   >
     <span>便签内容</span>
     <textarea aria-label="便签内容" value={note.text} onChange={(event) => onChange(note.id, event.target.value)} />
+    <span className="arrow-anchor-dot" aria-hidden="true" />
   </label>
 );

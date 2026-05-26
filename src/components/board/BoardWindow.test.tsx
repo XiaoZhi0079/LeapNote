@@ -790,7 +790,9 @@ describe('BoardWindow freeform board', () => {
     firePointer(surface, 'pointermove', 260, 350);
 
     expect(stageCard).toHaveClass('is-using-bottom-anchor');
+    expect(stageCard.querySelector('.arrow-anchor-dot')).toBeInTheDocument();
     expect(noteCard).toHaveClass('is-arrow-target-annotation');
+    expect(noteCard.querySelector('.arrow-anchor-dot')).toBeInTheDocument();
   });
 
   test('dragging a selected arrow line does not rebind or reshape the automatic connection', async () => {

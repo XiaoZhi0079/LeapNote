@@ -271,49 +271,44 @@
   outline-color: rgba(13, 148, 136, 0.38);
 }
 
-.stage-card-block::after,
-.freeform-note::after {
+.arrow-anchor-dot {
   position: absolute;
-  right: auto;
-  bottom: auto;
   width: 9px;
   height: 9px;
-  content: '';
   pointer-events: none;
   background: #f8fafc;
   border: 2px solid rgba(13, 148, 136, 0.66);
   border-radius: 999px;
-  clip-path: none;
   opacity: 0;
   box-shadow: 0 2px 5px rgba(15, 23, 42, 0.14);
 }
 
-.stage-card-block.is-using-bottom-anchor::after,
-.freeform-note.is-using-bottom-anchor::after {
+.stage-card-block.is-using-bottom-anchor .arrow-anchor-dot,
+.freeform-note.is-using-bottom-anchor .arrow-anchor-dot {
   bottom: -7px;
   left: 50%;
   transform: translateX(-50%);
   opacity: 1;
 }
 
-.stage-card-block.is-using-left-anchor::after,
-.freeform-note.is-using-left-anchor::after {
+.stage-card-block.is-using-left-anchor .arrow-anchor-dot,
+.freeform-note.is-using-left-anchor .arrow-anchor-dot {
   top: 50%;
   left: -7px;
   transform: translateY(-50%);
   opacity: 1;
 }
 
-.stage-card-block.is-using-right-anchor::after,
-.freeform-note.is-using-right-anchor::after {
+.stage-card-block.is-using-right-anchor .arrow-anchor-dot,
+.freeform-note.is-using-right-anchor .arrow-anchor-dot {
   top: 50%;
   right: -7px;
   transform: translateY(-50%);
   opacity: 1;
 }
 
-.stage-card-block.is-using-top-anchor::after,
-.freeform-note.is-using-top-anchor::after {
+.stage-card-block.is-using-top-anchor .arrow-anchor-dot,
+.freeform-note.is-using-top-anchor .arrow-anchor-dot {
   top: -7px;
   left: 50%;
   transform: translateX(-50%);

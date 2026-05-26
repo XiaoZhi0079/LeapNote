@@ -84,5 +84,6 @@ export const StageCardBlockView = ({
         设为当前
       </button>
     </div>
+    <span className="arrow-anchor-dot" aria-hidden="true" />
   </article>
 );
