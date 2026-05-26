@@ -3,6 +3,7 @@ import type { StageCardBlock } from '../../domain/types';
 import {
   findConnectableElementNearPoint,
   findStageBlockAtPoint,
+  normalizeArrowSemantics,
   pointDistanceToSegment,
   resolveFloatingArrowEndpoints,
   withStageConnections
@@ -26,6 +27,13 @@ const stage = (id: string, x: number, y: number): StageCardBlock => ({
     updatedAt: '2026-05-20T00:00:00.000Z',
     deletedAt: null
   }
+});
+
+const note = (id: string, x: number, y: number): SceneNote => ({
+  id,
+  text: id,
+  x,
+  y
 });
 
 describe('boardGeometry', () => {
@@ -52,6 +60,113 @@ describe('boardGeometry', () => {
       expect.objectContaining({
         sourceStageBlockId: 'stage_1',
         targetStageBlockId: 'stage_2'
+      })
+    );
+  });
+
+  test('normalizes stage-to-stage arrows as tracked right-to-left workflow links', () => {
+    const stages = [stage('stage_1', 160, 160), stage('stage_2', 440, 160)];
+
+    expect(
+      normalizeArrowSemantics(stages, [], {
+        id: 'arrow_1',
+        start: [250, 235],
+        end: [430, 235],
+        color: '#0f766e',
+        width: 3,
+        tracked: false,
+        sourceRef: { kind: 'stage', id: 'stage_1', side: 'bottom' },
+        targetRef: { kind: 'stage', id: 'stage_2', side: 'top' }
+      })
+    ).toEqual(
+      expect.objectContaining({
+        tracked: true,
+        sourceRef: { kind: 'stage', id: 'stage_1', side: 'right' },
+        targetRef: { kind: 'stage', id: 'stage_2', side: 'left' },
+        sourceStageBlockId: 'stage_1',
+        targetStageBlockId: 'stage_2'
+      })
+    );
+  });
+
+  test('normalizes stage-to-note arrows as untracked annotation links from the stage bottom', () => {
+    const stages = [stage('stage_1', 160, 160)];
+    const notes = [note('note_1', 220, 360)];
+
+    expect(
+      normalizeArrowSemantics(stages, notes, {
+        id: 'arrow_1',
+        start: [250, 235],
+        end: [260, 360],
+        color: '#0f766e',
+        width: 3,
+        tracked: true,
+        sourceRef: { kind: 'stage', id: 'stage_1', side: 'right' },
+        targetRef: { kind: 'note', id: 'note_1', side: 'left' },
+        sourceStageBlockId: 'stage_1',
+        targetStageBlockId: 'stage_2'
+      })
+    ).toEqual(
+      expect.objectContaining({
+        tracked: false,
+        sourceRef: { kind: 'stage', id: 'stage_1', side: 'bottom' },
+        targetRef: { kind: 'note', id: 'note_1', side: 'top' },
+        sourceStageBlockId: undefined,
+        targetStageBlockId: undefined
+      })
+    );
+  });
+
+  test('normalizes note-to-stage arrows as untracked annotation links into the stage bottom', () => {
+    const stages = [stage('stage_1', 160, 160)];
+    const notes = [note('note_1', 220, 360)];
+
+    expect(
+      normalizeArrowSemantics(stages, notes, {
+        id: 'arrow_1',
+        start: [260, 360],
+        end: [250, 235],
+        color: '#0f766e',
+        width: 3,
+        tracked: true,
+        sourceRef: { kind: 'note', id: 'note_1', side: 'left' },
+        targetRef: { kind: 'stage', id: 'stage_1', side: 'right' },
+        sourceStageBlockId: 'old_source',
+        targetStageBlockId: 'stage_1'
+      })
+    ).toEqual(
+      expect.objectContaining({
+        tracked: false,
+        sourceRef: { kind: 'note', id: 'note_1', side: 'top' },
+        targetRef: { kind: 'stage', id: 'stage_1', side: 'bottom' },
+        sourceStageBlockId: undefined,
+        targetStageBlockId: undefined
+      })
+    );
+  });
+
+  test('keeps stage-to-empty arrows untracked and previews the stage side from drag direction', () => {
+    const stages = [stage('stage_1', 160, 160)];
+
+    expect(
+      normalizeArrowSemantics(stages, [], {
+        id: 'arrow_1',
+        start: [250, 235],
+        end: [260, 420],
+        color: '#0f766e',
+        width: 3,
+        tracked: true,
+        sourceRef: { kind: 'stage', id: 'stage_1', side: 'right' },
+        sourceStageBlockId: 'stage_1',
+        targetStageBlockId: 'stage_2'
+      })
+    ).toEqual(
+      expect.objectContaining({
+        tracked: false,
+        sourceRef: { kind: 'stage', id: 'stage_1', side: 'bottom' },
+        targetRef: undefined,
+        sourceStageBlockId: undefined,
+        targetStageBlockId: undefined
       })
     );
   });
@@ -147,6 +262,48 @@ describe('boardGeometry', () => {
     ).toEqual({
       start: [370, 235],
       end: [520, 275]
+    });
+  });
+
+  test('resolves stage-to-note annotation endpoints from the stage bottom to the nearest note side', () => {
+    const stages = [stage('stage_1', 160, 160)];
+    const notes = [note('note_1', 220, 360)];
+
+    expect(
+      resolveFloatingArrowEndpoints(stages, notes, {
+        id: 'arrow_1',
+        start: [0, 0],
+        end: [0, 0],
+        color: '#0f766e',
+        width: 3,
+        tracked: false,
+        sourceRef: { kind: 'stage', id: 'stage_1', side: 'right' },
+        targetRef: { kind: 'note', id: 'note_1', side: 'left' }
+      })
+    ).toEqual({
+      start: [265, 310],
+      end: [305, 360]
+    });
+  });
+
+  test('resolves note-to-stage annotation endpoints into the stage bottom', () => {
+    const stages = [stage('stage_1', 160, 160)];
+    const notes = [note('note_1', 220, 360)];
+
+    expect(
+      resolveFloatingArrowEndpoints(stages, notes, {
+        id: 'arrow_1',
+        start: [0, 0],
+        end: [0, 0],
+        color: '#0f766e',
+        width: 3,
+        tracked: false,
+        sourceRef: { kind: 'note', id: 'note_1', side: 'left' },
+        targetRef: { kind: 'stage', id: 'stage_1', side: 'right' }
+      })
+    ).toEqual({
+      start: [305, 360],
+      end: [265, 310]
     });
   });
 
