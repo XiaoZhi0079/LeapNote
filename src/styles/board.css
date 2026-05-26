@@ -178,12 +178,9 @@
 
 .freeform-strokes {
   position: absolute;
+  z-index: 3;
   overflow: visible;
   pointer-events: none;
-}
-
-.freeform-strokes.is-select-mode {
-  pointer-events: auto;
 }
 
 .freeform-arrow {

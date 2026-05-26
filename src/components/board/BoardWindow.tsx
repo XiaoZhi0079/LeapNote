@@ -947,6 +947,15 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
                     strokeWidth={connectorWidth}
                   />
                   <circle
+                    className="freeform-arrow-anchor-hit-target"
+                    cx={getArrowConnectorEndpoints(arrow).start[0]}
+                    cy={getArrowConnectorEndpoints(arrow).start[1]}
+                    fill="transparent"
+                    pointerEvents={activeTool === 'select' ? 'all' : 'none'}
+                    r={12}
+                    onPointerDown={(event) => beginArrowEndpointDrag(event, arrow, 'start')}
+                  />
+                  <circle
                     className="freeform-arrow-anchor"
                     cx={getArrowConnectorEndpoints(arrow).start[0]}
                     cy={getArrowConnectorEndpoints(arrow).start[1]}
@@ -954,6 +963,15 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
                     pointerEvents={activeTool === 'select' ? 'auto' : 'none'}
                     r={connectorAnchorRadius}
                     onPointerDown={(event) => beginArrowEndpointDrag(event, arrow, 'start')}
+                  />
+                  <circle
+                    className="freeform-arrow-anchor-hit-target"
+                    cx={getArrowConnectorEndpoints(arrow).end[0]}
+                    cy={getArrowConnectorEndpoints(arrow).end[1]}
+                    fill="transparent"
+                    pointerEvents={activeTool === 'select' ? 'all' : 'none'}
+                    r={12}
+                    onPointerDown={(event) => beginArrowEndpointDrag(event, arrow, 'end')}
                   />
                   <circle
                     className="freeform-arrow-anchor"
