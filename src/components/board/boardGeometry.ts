@@ -1,11 +1,8 @@
 import type { StageCardBlock } from '../../domain/types';
 import { createId } from '../../domain/ids';
 import type { SceneArrow, SceneArrowEndpointRef, SceneNote, ScenePoint, SceneStroke } from './boardScene';
+import { freeformNoteHeight, freeformNoteWidth, stageBlockHeight, stageBlockWidth } from './boardElementMetrics';
 
-const stageBlockWidth = 210;
-const stageBlockHeight = 150;
-const noteWidth = 170;
-const noteHeight = 104;
 const connectionSnapRadius = 34;
 
 type ElementKind = SceneArrowEndpointRef['kind'];
@@ -40,8 +37,8 @@ const getNoteBounds = (note: SceneNote, index = 0): ElementBounds => ({
   id: note.id,
   x: note.x,
   y: note.y,
-  width: noteWidth,
-  height: noteHeight,
+  width: freeformNoteWidth,
+  height: freeformNoteHeight,
   isFirstOfKind: index === 0
 });
 

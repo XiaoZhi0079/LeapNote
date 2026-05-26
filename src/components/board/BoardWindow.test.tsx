@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { NoteHelperStoreProvider } from '../../app/NoteHelperStore';
 import type { NoteHelperState, StageCardBlock } from '../../domain/types';
 import { BoardWindow } from './BoardWindow';
+import { stageBlockHeight, stageBlockWidth } from './boardElementMetrics';
 
 const sync = (revision: number) => ({
   deletedAt: null,
@@ -117,6 +118,39 @@ const arrowPath = () => document.querySelector('.freeform-arrow > path:not(.free
 const arrowAnchors = () => document.querySelectorAll('.freeform-arrow-anchor');
 const arrowAnchorHitTargets = () => document.querySelectorAll('.freeform-arrow-anchor-hit-target');
 const pathNumbers = (path: Element | null) => path?.getAttribute('d')?.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
+type TestPoint = [number, number];
+
+const bufferedConnectorEndpoints = (start: TestPoint, end: TestPoint): { start: TestPoint; end: TestPoint } => {
+  const connectorGap = 10;
+  const dx = end[0] - start[0];
+  const dy = end[1] - start[1];
+  const distance = Math.hypot(dx, dy);
+  if (distance <= connectorGap * 2) return { start, end };
+  const unitX = dx / distance;
+  const unitY = dy / distance;
+  return {
+    start: [start[0] + unitX * connectorGap, start[1] + unitY * connectorGap],
+    end: [end[0] - unitX * connectorGap, end[1] - unitY * connectorGap]
+  };
+};
+
+const roundedPoint = (point: TestPoint) => `${Math.round(point[0])} ${Math.round(point[1])}`;
+
+const expectedHorizontalBezierPath = (start: TestPoint, end: TestPoint) => {
+  const endpoints = bufferedConnectorEndpoints(start, end);
+  const dx = endpoints.end[0] - endpoints.start[0];
+  const direction = dx >= 0 ? 1 : -1;
+  const handle = Math.max(36, Math.min(Math.abs(dx) * 0.55, 160));
+  const first: TestPoint = [endpoints.start[0] + handle * direction, endpoints.start[1]];
+  const second: TestPoint = [endpoints.end[0] - handle * direction, endpoints.end[1]];
+  return `M ${roundedPoint(endpoints.start)} C ${roundedPoint(first)} ${roundedPoint(second)} ${roundedPoint(endpoints.end)}`;
+};
+
+const expectedStageArrowPath = (sourceX: number, sourceY: number, targetX: number, targetY: number) =>
+  expectedHorizontalBezierPath(
+    [sourceX + stageBlockWidth, sourceY + stageBlockHeight / 2],
+    [targetX, targetY + stageBlockHeight / 2]
+  );
 
 describe('BoardWindow freeform board', () => {
   beforeEach(() => {
@@ -134,7 +168,7 @@ describe('BoardWindow freeform board', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
     fireEvent.change(screen.getByLabelText('阶段标题'), { target: { value: '整理需求' } });
-    fireEvent.click(screen.getByRole('button', { name: '设为当前阶段' }));
+    fireEvent.click(screen.getByRole('button', { name: '标记当前阶段' }));
 
     await waitFor(() => expect(screen.getByText('当前阶段：整理需求')).toBeInTheDocument());
     await waitFor(() => {
@@ -622,8 +656,7 @@ describe('BoardWindow freeform board', () => {
 
     await waitFor(() => expect(screen.getByText('追踪链路：整理需求 → 开发验证')).toBeInTheDocument());
     await waitFor(() => {
-      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('M 377 242 C'));
-      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('413 278'));
+      expect(arrowPath()).toHaveAttribute('d', expectedStageArrowPath(160, 160, 420, 210));
       expect(arrowPath()).toHaveAttribute('stroke', '#38bdf8');
       expect(arrowPath()).toHaveAttribute('stroke-width', '2');
       expect(arrowPath()).not.toHaveAttribute('marker-end');
@@ -641,8 +674,7 @@ describe('BoardWindow freeform board', () => {
 
     await waitFor(() => {
       expect(storedState().stageBlocks?.[0]).toEqual(expect.objectContaining({ x: 240, y: 225 }));
-      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('M 441 296 C'));
-      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('429 289'));
+      expect(arrowPath()).toHaveAttribute('d', expectedStageArrowPath(240, 225, 420, 210));
     });
   });
 
@@ -684,8 +716,7 @@ describe('BoardWindow freeform board', () => {
 
     await waitFor(() => {
       expect(screen.getByText('追踪链路：整理需求 → 开发验证')).toBeInTheDocument();
-      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('M 377 242 C'));
-      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('413 278'));
+      expect(arrowPath()).toHaveAttribute('d', expectedStageArrowPath(160, 160, 420, 210));
       expect(arrowPath()).toHaveAttribute('stroke', '#38bdf8');
       expect(arrowAnchors()).toHaveLength(2);
     });
@@ -732,7 +763,7 @@ describe('BoardWindow freeform board', () => {
       expect(document.querySelectorAll('.stage-card-block.is-linked')).toHaveLength(0);
       expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('M 275 237 C'));
       expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('515 283'));
-      expect(arrowPath()).not.toHaveAttribute('d', expect.stringContaining('M 377 242 C'));
+      expect(arrowPath()).not.toHaveAttribute('d', expectedStageArrowPath(160, 160, 420, 210));
     });
   });
 
@@ -758,8 +789,7 @@ describe('BoardWindow freeform board', () => {
 
     await waitFor(() => {
       expect(screen.getByText('追踪链路：整理需求 → 开发验证')).toBeInTheDocument();
-      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('M 377 242 C'));
-      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('413 278'));
+      expect(arrowPath()).toHaveAttribute('d', expectedStageArrowPath(160, 160, 420, 210));
       expect(document.querySelectorAll('.stage-card-block.is-linked')).toHaveLength(2);
       const sceneJson = storedState().boardScenes?.[0]?.sceneJson as {
         arrows?: Array<{ tracked?: boolean; sourceStageBlockId?: string; targetStageBlockId?: string }>;
@@ -794,8 +824,7 @@ describe('BoardWindow freeform board', () => {
 
     await waitFor(() => {
       expect(screen.getByText('追踪链路：整理需求 → 开发验证')).toBeInTheDocument();
-      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('M 377 242 C'));
-      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('413 278'));
+      expect(arrowPath()).toHaveAttribute('d', expectedStageArrowPath(160, 160, 420, 210));
       const sceneJson = storedState().boardScenes?.[0]?.sceneJson as {
         arrows?: Array<{ tracked?: boolean; sourceRef?: { kind?: string }; targetRef?: { kind?: string } }>;
       };
@@ -1280,8 +1309,8 @@ describe('BoardWindow freeform board', () => {
     await waitFor(() => expect(arrowPath()).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole('button', { name: '橡皮擦' }));
-    firePointer(surface, 'pointerdown', 395, 260);
-    firePointer(surface, 'pointerup', 395, 260);
+    firePointer(surface, 'pointerdown', 402, 300);
+    firePointer(surface, 'pointerup', 402, 300);
 
     await waitFor(() => {
       const sceneJson = storedState().boardScenes?.[0]?.sceneJson as { arrows?: unknown[] };

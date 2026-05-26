@@ -31,12 +31,11 @@ import {
 import { BoardToolbar } from './BoardToolbar';
 import { FreeformNote } from './FreeformNote';
 import { StageCardBlockView } from './StageCardBlockView';
+import { stageBlockHeight, stageBlockWidth } from './boardElementMetrics';
 
 const virtualCanvasMin = -100000;
 const virtualCanvasSize = 200000;
 const gridBaseSize = 28;
-const stageBlockWidth = 210;
-const stageBlockHeight = 150;
 const connectorColor = '#38bdf8';
 const connectorWidth = 2;
 const connectorGap = 10;

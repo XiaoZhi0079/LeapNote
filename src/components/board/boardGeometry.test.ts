@@ -8,6 +8,7 @@ import {
   resolveFloatingArrowEndpoints,
   withStageConnections
 } from './boardGeometry';
+import { freeformNoteHeight, freeformNoteWidth, stageBlockHeight, stageBlockWidth } from './boardElementMetrics';
 import type { SceneNote } from './boardScene';
 
 const stage = (id: string, x: number, y: number): StageCardBlock => ({
@@ -35,6 +36,13 @@ const note = (id: string, x: number, y: number): SceneNote => ({
   x,
   y
 });
+
+const stageLeft = (x: number, y: number) => [x, y + stageBlockHeight / 2];
+const stageRight = (x: number, y: number) => [x + stageBlockWidth, y + stageBlockHeight / 2];
+const stageBottom = (x: number, y: number) => [x + stageBlockWidth / 2, y + stageBlockHeight];
+const noteLeft = (x: number, y: number) => [x, y + freeformNoteHeight / 2];
+const noteTop = (x: number, y: number) => [x + freeformNoteWidth / 2, y];
+const noteBottom = (x: number, y: number) => [x + freeformNoteWidth / 2, y + freeformNoteHeight];
 
 describe('boardGeometry', () => {
   test('finds stage cards using the existing rendered block bounds', () => {
@@ -344,8 +352,8 @@ describe('boardGeometry', () => {
         targetRef: { kind: 'stage', id: 'right', side: 'left' }
       })
     ).toEqual({
-      start: [370, 235],
-      end: [520, 275]
+      start: stageRight(160, 160),
+      end: stageLeft(520, 200)
     });
   });
 
@@ -366,8 +374,8 @@ describe('boardGeometry', () => {
         targetStageBlockId: 'later_visual_left'
       })
     ).toEqual({
-      start: [730, 275],
-      end: [160, 235]
+      start: stageRight(520, 200),
+      end: stageLeft(160, 160)
     });
   });
 
@@ -386,8 +394,8 @@ describe('boardGeometry', () => {
         targetRef: { kind: 'stage', id: 'right', side: 'top' }
       })
     ).toEqual({
-      start: [370, 235],
-      end: [520, 275]
+      start: stageRight(160, 160),
+      end: stageLeft(520, 200)
     });
   });
 
@@ -407,8 +415,8 @@ describe('boardGeometry', () => {
         targetRef: { kind: 'note', id: 'note_1', side: 'left' }
       })
     ).toEqual({
-      start: [265, 310],
-      end: [220, 412]
+      start: stageBottom(160, 160),
+      end: noteLeft(220, 360)
     });
   });
 
@@ -428,8 +436,8 @@ describe('boardGeometry', () => {
         targetRef: { kind: 'stage', id: 'stage_1', side: 'right' }
       })
     ).toEqual({
-      start: [220, 412],
-      end: [265, 310]
+      start: noteLeft(220, 360),
+      end: stageBottom(160, 160)
     });
   });
 
@@ -451,8 +459,8 @@ describe('boardGeometry', () => {
         targetRef: { kind: 'note', id: 'bottom_note', side: 'top' }
       })
     ).toEqual({
-      start: [525, 324],
-      end: [525, 420]
+      start: noteBottom(440, 220),
+      end: noteTop(440, 420)
     });
   });
 
