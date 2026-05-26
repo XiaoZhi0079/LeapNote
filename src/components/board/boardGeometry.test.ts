@@ -64,6 +64,60 @@ describe('boardGeometry', () => {
     );
   });
 
+  test('keeps stage-to-note refs in the stage connection compatibility wrapper', () => {
+    const stages = [stage('stage_1', 160, 160)];
+
+    expect(
+      withStageConnections(stages, {
+        id: 'arrow_1',
+        start: [250, 235],
+        end: [260, 360],
+        color: '#0f766e',
+        width: 3,
+        tracked: true,
+        sourceRef: { kind: 'stage', id: 'stage_1', side: 'right' },
+        targetRef: { kind: 'note', id: 'note_1', side: 'left' },
+        sourceStageBlockId: 'stage_1',
+        targetStageBlockId: 'stage_2'
+      })
+    ).toEqual(
+      expect.objectContaining({
+        tracked: false,
+        sourceRef: { kind: 'stage', id: 'stage_1', side: 'right' },
+        targetRef: { kind: 'note', id: 'note_1', side: 'left' },
+        sourceStageBlockId: undefined,
+        targetStageBlockId: undefined
+      })
+    );
+  });
+
+  test('keeps note-to-stage refs in the stage connection compatibility wrapper', () => {
+    const stages = [stage('stage_1', 160, 160)];
+
+    expect(
+      withStageConnections(stages, {
+        id: 'arrow_1',
+        start: [260, 360],
+        end: [250, 235],
+        color: '#0f766e',
+        width: 3,
+        tracked: true,
+        sourceRef: { kind: 'note', id: 'note_1', side: 'left' },
+        targetRef: { kind: 'stage', id: 'stage_1', side: 'right' },
+        sourceStageBlockId: 'stage_2',
+        targetStageBlockId: 'stage_1'
+      })
+    ).toEqual(
+      expect.objectContaining({
+        tracked: false,
+        sourceRef: { kind: 'note', id: 'note_1', side: 'left' },
+        targetRef: { kind: 'stage', id: 'stage_1', side: 'right' },
+        sourceStageBlockId: undefined,
+        targetStageBlockId: undefined
+      })
+    );
+  });
+
   test('normalizes stage-to-stage arrows as tracked right-to-left workflow links', () => {
     const stages = [stage('stage_1', 160, 160), stage('stage_2', 440, 160)];
 

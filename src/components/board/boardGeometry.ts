@@ -129,7 +129,7 @@ const getRefBounds = (
 const closestNoteSideToPoint = (noteBounds: ElementBounds, point: ScenePoint): ConnectorSide =>
   sideTowardPoint(noteBounds, point);
 
-const stageSideFromDrag = (_stageBounds: ElementBounds, from: ScenePoint, to: ScenePoint): ConnectorSide => {
+const stageSideFromDrag = (from: ScenePoint, to: ScenePoint): ConnectorSide => {
   const dx = to[0] - from[0];
   const dy = to[1] - from[1];
   if (Math.abs(dy) > Math.abs(dx) && dy > 0) return 'bottom';
@@ -213,7 +213,7 @@ export const normalizeArrowSemantics = (
         id: sourceBounds.id,
         side:
           sourceBounds.kind === 'stage'
-            ? stageSideFromDrag(sourceBounds, endpointPoint(arrow, 'sourceRef'), oppositeEndpointPoint(arrow, 'sourceRef'))
+            ? stageSideFromDrag(endpointPoint(arrow, 'sourceRef'), oppositeEndpointPoint(arrow, 'sourceRef'))
             : normalizeConnectorSide(sourceBounds, arrow.sourceRef.side, arrow.end)
       },
       targetRef: undefined
@@ -229,7 +229,7 @@ export const normalizeArrowSemantics = (
         id: targetBounds.id,
         side:
           targetBounds.kind === 'stage'
-            ? stageSideFromDrag(targetBounds, oppositeEndpointPoint(arrow, 'targetRef'), endpointPoint(arrow, 'targetRef'))
+            ? stageSideFromDrag(oppositeEndpointPoint(arrow, 'targetRef'), endpointPoint(arrow, 'targetRef'))
             : normalizeConnectorSide(targetBounds, arrow.targetRef.side, arrow.start)
       }
     });
@@ -362,11 +362,17 @@ export const resolveFloatingArrowEndpoints = (
 export const withStageConnections = (stageBlocks: StageCardBlock[], arrow: SceneArrow): SceneArrow => {
   const sourceStage = arrow.sourceRef ? undefined : findStageBlockAtPoint(stageBlocks, arrow.start);
   const targetStage = arrow.targetRef ? undefined : findStageBlockAtPoint(stageBlocks, arrow.end);
-  return normalizeArrowSemantics(stageBlocks, [], {
+  const nextArrow: SceneArrow = {
     ...arrow,
     sourceRef: arrow.sourceRef ?? (sourceStage ? { kind: 'stage', id: sourceStage.id, side: 'right' } : undefined),
     targetRef: arrow.targetRef ?? (targetStage ? { kind: 'stage', id: targetStage.id, side: 'left' } : undefined)
-  });
+  };
+
+  if (nextArrow.sourceRef?.kind === 'note' || nextArrow.targetRef?.kind === 'note') {
+    return clearTrackedFields(nextArrow);
+  }
+
+  return normalizeArrowSemantics(stageBlocks, [], nextArrow);
 };
 
 export const pointDistanceToSegment = (point: ScenePoint, start: ScenePoint, end: ScenePoint) => {
