@@ -171,6 +171,32 @@ describe('boardGeometry', () => {
     );
   });
 
+  test('keeps empty-to-stage arrows untracked and previews the target stage side from drag direction', () => {
+    const stages = [stage('stage_1', 160, 360)];
+
+    expect(
+      normalizeArrowSemantics(stages, [], {
+        id: 'arrow_1',
+        start: [260, 160],
+        end: [260, 420],
+        color: '#0f766e',
+        width: 3,
+        tracked: true,
+        targetRef: { kind: 'stage', id: 'stage_1', side: 'right' },
+        sourceStageBlockId: 'stage_2',
+        targetStageBlockId: 'stage_1'
+      })
+    ).toEqual(
+      expect.objectContaining({
+        tracked: false,
+        sourceRef: undefined,
+        targetRef: { kind: 'stage', id: 'stage_1', side: 'bottom' },
+        sourceStageBlockId: undefined,
+        targetStageBlockId: undefined
+      })
+    );
+  });
+
   test('finds connectable elements inside cards and just outside their rendered bounds', () => {
     const stages = [stage('stage_1', 160, 160)];
     const notes: SceneNote[] = [{ id: 'note_1', text: 'risk', x: 440, y: 220 }];

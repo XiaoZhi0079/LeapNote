@@ -229,7 +229,7 @@ export const normalizeArrowSemantics = (
         id: targetBounds.id,
         side:
           targetBounds.kind === 'stage'
-            ? stageSideFromDrag(targetBounds, endpointPoint(arrow, 'targetRef'), oppositeEndpointPoint(arrow, 'targetRef'))
+            ? stageSideFromDrag(targetBounds, oppositeEndpointPoint(arrow, 'targetRef'), endpointPoint(arrow, 'targetRef'))
             : normalizeConnectorSide(targetBounds, arrow.targetRef.side, arrow.start)
       }
     });
