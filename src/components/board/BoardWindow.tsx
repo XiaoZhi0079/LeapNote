@@ -37,9 +37,6 @@ const virtualCanvasSize = 200000;
 const gridBaseSize = 28;
 const stageBlockWidth = 210;
 const stageBlockHeight = 150;
-const noteWidth = 170;
-const noteHeight = 104;
-const arrowEndpointFallbackRadius = 40;
 const connectorColor = '#38bdf8';
 const connectorWidth = 2;
 const connectorGap = 10;
@@ -429,7 +426,12 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
 
   const moveArrow = (point: ScenePoint) => {
     if (!draftArrowRef.current) return;
-    const snapTarget = findConnectableElementForArrowPoint(point, draftArrowRef.current.sourceRef);
+    const snapTarget = findConnectableElementNearPoint(
+      renderedStageBlocks,
+      renderedScene.notes,
+      point,
+      draftArrowRef.current.sourceRef
+    );
     setActiveArrowTarget(snapTarget?.ref ?? null);
     const nextDraft = normalizeArrowSemantics(renderedStageBlocks, renderedScene.notes, {
       ...draftArrowRef.current,
@@ -449,10 +451,10 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     if (draftArrow) {
       const sourceRef =
         draftArrow.sourceRef ??
-        findConnectableElementForArrowPoint(draftArrow.start, draftArrow.targetRef)?.ref;
+        findConnectableElementNearPoint(renderedStageBlocks, renderedScene.notes, draftArrow.start, draftArrow.targetRef)?.ref;
       const targetRef =
         draftArrow.targetRef ??
-        findConnectableElementForArrowPoint(draftArrow.end, sourceRef)?.ref;
+        findConnectableElementNearPoint(renderedStageBlocks, renderedScene.notes, draftArrow.end, sourceRef)?.ref;
       draftArrow = {
         ...draftArrow,
         sourceRef,
@@ -515,31 +517,6 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     return [(event.clientX - rect.left - pan[0]) / zoom, (event.clientY - rect.top - pan[1]) / zoom];
   };
 
-  const getDistanceToBounds = (
-    point: ScenePoint,
-    bounds: { x: number; y: number; width: number; height: number }
-  ) => {
-    const nearestX = Math.max(bounds.x, Math.min(point[0], bounds.x + bounds.width));
-    const nearestY = Math.max(bounds.y, Math.min(point[1], bounds.y + bounds.height));
-    return Math.hypot(point[0] - nearestX, point[1] - nearestY);
-  };
-
-  const findConnectableElementForArrowPoint = (
-    point: ScenePoint,
-    excludedRef?: Pick<SceneArrowEndpointRef, 'kind' | 'id'>
-  ) => {
-    const snapTarget = findConnectableElementNearPoint(renderedStageBlocks, renderedScene.notes, point, excludedRef);
-    if (snapTarget) return snapTarget;
-
-    return renderedScene.notes.reduce<{ ref: SceneArrowEndpointRef; distance: number } | null>((best, note) => {
-      if (excludedRef?.kind === 'note' && excludedRef.id === note.id) return best;
-      const distance = getDistanceToBounds(point, { x: note.x, y: note.y, width: noteWidth, height: noteHeight });
-      if (distance > arrowEndpointFallbackRadius || (best && best.distance <= distance)) return best;
-      const ref = getConnectableElementRefAtPoint(renderedStageBlocks, renderedScene.notes, { kind: 'note', id: note.id }, point);
-      return ref ? { ref, distance } : best;
-    }, null);
-  };
-
   const beginStageDrag = (event: React.PointerEvent<HTMLElement>, stageBlockId: string) => {
     if (activeTool !== 'select') return;
     event.stopPropagation();
@@ -597,7 +574,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     const currentArrow =
       endpointDrag.lastArrow.id === arrowEndpointDragPreview?.id ? arrowEndpointDragPreview : endpointDrag.lastArrow;
     const excludedRef = endpointDrag.endpoint === 'start' ? currentArrow.targetRef : currentArrow.sourceRef;
-    const snapTarget = findConnectableElementForArrowPoint(point, excludedRef);
+    const snapTarget = findConnectableElementNearPoint(renderedStageBlocks, renderedScene.notes, point, excludedRef);
     setActiveArrowTarget(snapTarget?.ref ?? null);
     const nextArrow: SceneArrow = normalizeArrowSemantics(renderedStageBlocks, renderedScene.notes, {
       ...currentArrow,

@@ -742,8 +742,8 @@ describe('BoardWindow freeform board', () => {
     const stageCard = document.querySelector('.stage-card-block');
     if (!stageCard) throw new Error('stage card is missing');
     firePointer(stageCard, 'pointerdown', 220, 220);
-    firePointer(surface, 'pointermove', 260, 360);
-    firePointer(surface, 'pointerup', 260, 360);
+    firePointer(surface, 'pointermove', 260, 350);
+    firePointer(surface, 'pointerup', 260, 350);
 
     await waitFor(() => {
       const sceneJson = storedState().boardScenes?.[0]?.sceneJson as {
@@ -1043,8 +1043,8 @@ describe('BoardWindow freeform board', () => {
     const anchors = arrowAnchors();
     expect(anchors).toHaveLength(2);
     firePointer(anchors[1], 'pointerdown', 420, 285);
-    firePointer(surface, 'pointermove', 260, 360);
-    firePointer(surface, 'pointerup', 260, 360);
+    firePointer(surface, 'pointermove', 260, 350);
+    firePointer(surface, 'pointerup', 260, 350);
 
     await waitFor(() => {
       const sceneJson = storedState().boardScenes?.[0]?.sceneJson as {
