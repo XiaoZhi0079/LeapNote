@@ -845,20 +845,12 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     const endpoints = getArrowConnectorEndpoints(arrow);
     return getAutomaticArrowPath(arrow, endpoints.start, endpoints.end);
   };
-  const visibleArrowAnchorSideFor = (kind: 'stage' | 'note', id: string): SceneArrowEndpointRef['side'] | null => {
+  const activeArrowAnchorSideFor = (kind: 'stage' | 'note', id: string): SceneArrowEndpointRef['side'] | null => {
     const activeArrow = arrowEndpointDragPreview ?? draftArrowRef.current;
-    if (activeArrow) {
-      const normalizedArrow = normalizeArrowSemantics(renderedStageBlocks, renderedScene.notes, activeArrow);
-      if (normalizedArrow.sourceRef?.kind === kind && normalizedArrow.sourceRef.id === id) return normalizedArrow.sourceRef.side;
-      if (normalizedArrow.targetRef?.kind === kind && normalizedArrow.targetRef.id === id) return normalizedArrow.targetRef.side;
-    }
-
-    if (selectedElement?.kind === 'arrow') {
-      const selectedArrow = renderedArrows.find((arrow) => arrow.id === selectedElement.id);
-      if (selectedArrow?.sourceRef?.kind === kind && selectedArrow.sourceRef.id === id) return selectedArrow.sourceRef.side;
-      if (selectedArrow?.targetRef?.kind === kind && selectedArrow.targetRef.id === id) return selectedArrow.targetRef.side;
-    }
-
+    if (!activeArrow) return null;
+    const normalizedArrow = normalizeArrowSemantics(renderedStageBlocks, renderedScene.notes, activeArrow);
+    if (normalizedArrow.sourceRef?.kind === kind && normalizedArrow.sourceRef.id === id) return normalizedArrow.sourceRef.side;
+    if (normalizedArrow.targetRef?.kind === kind && normalizedArrow.targetRef.id === id) return normalizedArrow.targetRef.side;
     return null;
   };
   const gridSize = gridBaseSize * zoom;
@@ -925,12 +917,10 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
                   strokeWidth={stroke.width}
                 />
               ))}
-              {renderedArrows.map((arrow) => {
-                const isSelectedArrow = selectedElement?.kind === 'arrow' && selectedElement.id === arrow.id;
-                return (
+              {renderedArrows.map((arrow) => (
                 <g
                   key={arrow.id}
-                  className={`freeform-arrow ${isSelectedArrow ? 'is-selected' : ''}`}
+                  className={`freeform-arrow ${selectedElement?.kind === 'arrow' && selectedElement.id === arrow.id ? 'is-selected' : ''}`}
                 >
                   <path
                     aria-label="选择箭头"
@@ -960,23 +950,22 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
                     className="freeform-arrow-anchor"
                     cx={getArrowConnectorEndpoints(arrow).start[0]}
                     cy={getArrowConnectorEndpoints(arrow).start[1]}
-                    fill={isSelectedArrow ? '#2563eb' : connectorColor}
+                    fill={connectorColor}
                     pointerEvents={activeTool === 'select' ? 'auto' : 'none'}
-                    r={isSelectedArrow ? 7 : connectorAnchorRadius}
+                    r={connectorAnchorRadius}
                     onPointerDown={(event) => beginArrowEndpointDrag(event, arrow, 'start')}
                   />
                   <circle
                     className="freeform-arrow-anchor"
                     cx={getArrowConnectorEndpoints(arrow).end[0]}
                     cy={getArrowConnectorEndpoints(arrow).end[1]}
-                    fill={isSelectedArrow ? '#2563eb' : connectorColor}
+                    fill={connectorColor}
                     pointerEvents={activeTool === 'select' ? 'auto' : 'none'}
-                    r={isSelectedArrow ? 7 : connectorAnchorRadius}
+                    r={connectorAnchorRadius}
                     onPointerDown={(event) => beginArrowEndpointDrag(event, arrow, 'end')}
                   />
                 </g>
-              );
-              })}
+              ))}
             </svg>
             {renderedScene.notes.map((note) => (
               <FreeformNote
@@ -986,7 +975,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
                 isArrowTarget={activeArrowTarget?.kind === 'note' && activeArrowTarget.id === note.id}
                 isSelected={selectedElement?.kind === 'note' && selectedElement.id === note.id}
                 arrowRelation={activeArrowRelation}
-                activeAnchorSide={visibleArrowAnchorSideFor('note', note.id)}
+                activeAnchorSide={activeArrowAnchorSideFor('note', note.id)}
                 onSelect={(noteId) => setSelectedElement({ kind: 'note', id: noteId })}
                 onChange={updateNote}
                 onDragStart={(noteId, event) => beginNoteDrag(event, noteId)}
@@ -1003,7 +992,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
                 isArrowTarget={activeArrowTarget?.kind === 'stage' && activeArrowTarget.id === stageBlock.id}
                 isSelected={selectedElement?.kind === 'stage' && selectedElement.id === stageBlock.id}
                 arrowRelation={activeArrowRelation}
-                activeAnchorSide={visibleArrowAnchorSideFor('stage', stageBlock.id)}
+                activeAnchorSide={activeArrowAnchorSideFor('stage', stageBlock.id)}
                 onSelect={(stageBlockId) => setSelectedElement({ kind: 'stage', id: stageBlockId })}
                 onUpdate={updateStageCardBlockAction}
                 onDragStart={(stageBlockId, event) => beginStageDrag(event, stageBlockId)}
