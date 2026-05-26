@@ -726,6 +726,49 @@ describe('BoardWindow freeform board', () => {
     });
   });
 
+  test('stage-to-note arrows save as bottom-anchored annotation links without tracking', async () => {
+    await renderBoard();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getByLabelText('阶段标题'), { target: { value: '验证' } });
+    fireEvent.click(screen.getByRole('button', { name: '新增便签' }));
+    fireEvent.change(screen.getByLabelText('便签内容'), { target: { value: '补充说明' } });
+
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+    setStrokeLayerRect(0, 0, 1800, 1200);
+
+    fireEvent.click(screen.getByRole('button', { name: '箭头' }));
+    const stageCard = document.querySelector('.stage-card-block');
+    if (!stageCard) throw new Error('stage card is missing');
+    firePointer(stageCard, 'pointerdown', 220, 220);
+    firePointer(surface, 'pointermove', 260, 360);
+    firePointer(surface, 'pointerup', 260, 360);
+
+    await waitFor(() => {
+      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as {
+        arrows?: Array<{
+          tracked?: boolean;
+          sourceRef?: { kind?: string; side?: string };
+          targetRef?: { kind?: string; side?: string };
+          sourceStageBlockId?: string;
+          targetStageBlockId?: string;
+        }>;
+      };
+      expect(sceneJson.arrows?.[0]).toEqual(
+        expect.objectContaining({
+          tracked: false,
+          sourceRef: expect.objectContaining({ kind: 'stage', side: 'bottom' }),
+          targetRef: expect.objectContaining({ kind: 'note' })
+        })
+      );
+      expect(sceneJson.arrows?.[0]?.sourceStageBlockId).toBeUndefined();
+      expect(sceneJson.arrows?.[0]?.targetStageBlockId).toBeUndefined();
+      expect(Number(arrowAnchors()[0]?.getAttribute('cy'))).toBeGreaterThan(300);
+      expect(screen.queryByText(/追踪链路/)).not.toBeInTheDocument();
+    });
+  });
+
   test('dragging a selected arrow line does not rebind or reshape the automatic connection', async () => {
     await renderBoard();
 
@@ -976,6 +1019,55 @@ describe('BoardWindow freeform board', () => {
     });
   });
 
+  test('reconnecting a tracked stage arrow endpoint to a note clears tracking and moves the stage anchor to bottom', async () => {
+    await renderBoard();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getAllByLabelText('阶段标题')[0], { target: { value: '起点' } });
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getAllByLabelText('阶段标题')[1], { target: { value: '终点' } });
+    fireEvent.click(screen.getByRole('button', { name: '新增便签' }));
+    fireEvent.change(screen.getByLabelText('便签内容'), { target: { value: '风险' } });
+
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+    setStrokeLayerRect(0, 0, 1800, 1200);
+
+    fireEvent.click(screen.getByRole('button', { name: '箭头' }));
+    const stageCards = document.querySelectorAll('.stage-card-block');
+    firePointer(stageCards[0], 'pointerdown', 220, 220);
+    firePointer(surface, 'pointermove', 420, 285);
+    firePointer(surface, 'pointerup', 420, 285);
+
+    fireEvent.click(screen.getByRole('button', { name: '选择' }));
+    const anchors = arrowAnchors();
+    expect(anchors).toHaveLength(2);
+    firePointer(anchors[1], 'pointerdown', 420, 285);
+    firePointer(surface, 'pointermove', 260, 360);
+    firePointer(surface, 'pointerup', 260, 360);
+
+    await waitFor(() => {
+      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as {
+        arrows?: Array<{
+          tracked?: boolean;
+          sourceRef?: { kind?: string; side?: string };
+          targetRef?: { kind?: string; side?: string };
+          sourceStageBlockId?: string;
+          targetStageBlockId?: string;
+        }>;
+      };
+      expect(sceneJson.arrows?.[0]).toEqual(
+        expect.objectContaining({
+          tracked: false,
+          sourceRef: expect.objectContaining({ kind: 'stage', side: 'bottom' }),
+          targetRef: expect.objectContaining({ kind: 'note' })
+        })
+      );
+      expect(sceneJson.arrows?.[0]?.sourceStageBlockId).toBeUndefined();
+      expect(sceneJson.arrows?.[0]?.targetStageBlockId).toBeUndefined();
+    });
+  });
+
   test('eraser removes arrows from their automatic bezier path', async () => {
     await renderBoard();
 
@@ -1106,6 +1198,48 @@ describe('BoardWindow freeform board', () => {
           tracked: false,
           sourceRef: expect.objectContaining({ kind: 'note' }),
           targetRef: expect.objectContaining({ kind: 'stage' })
+        })
+      );
+      expect(sceneJson.arrows?.[0]?.sourceStageBlockId).toBeUndefined();
+      expect(sceneJson.arrows?.[0]?.targetStageBlockId).toBeUndefined();
+      expect(screen.queryByText(/追踪链路/)).not.toBeInTheDocument();
+    });
+  });
+
+  test('note-to-stage arrows save as bottom-anchored annotation links without tracking', async () => {
+    await renderBoard();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增便签' }));
+    fireEvent.change(screen.getByLabelText('便签内容'), { target: { value: '风险提示' } });
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getByLabelText('阶段标题'), { target: { value: '验证' } });
+
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+    setStrokeLayerRect(0, 0, 1800, 1200);
+
+    fireEvent.click(screen.getByRole('button', { name: '箭头' }));
+    const note = document.querySelector('.freeform-note');
+    if (!note) throw new Error('note is missing');
+    firePointer(note, 'pointerdown', 310, 250);
+    firePointer(surface, 'pointermove', 160, 235);
+    firePointer(surface, 'pointerup', 160, 235);
+
+    await waitFor(() => {
+      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as {
+        arrows?: Array<{
+          tracked?: boolean;
+          sourceRef?: { kind?: string };
+          targetRef?: { kind?: string; side?: string };
+          sourceStageBlockId?: string;
+          targetStageBlockId?: string;
+        }>;
+      };
+      expect(sceneJson.arrows?.[0]).toEqual(
+        expect.objectContaining({
+          tracked: false,
+          sourceRef: expect.objectContaining({ kind: 'note' }),
+          targetRef: expect.objectContaining({ kind: 'stage', side: 'bottom' })
         })
       );
       expect(sceneJson.arrows?.[0]?.sourceStageBlockId).toBeUndefined();
