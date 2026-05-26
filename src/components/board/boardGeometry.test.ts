@@ -164,9 +164,32 @@ describe('boardGeometry', () => {
       expect.objectContaining({
         tracked: false,
         sourceRef: { kind: 'stage', id: 'stage_1', side: 'bottom' },
-        targetRef: { kind: 'note', id: 'note_1', side: 'top' },
+        targetRef: { kind: 'note', id: 'note_1', side: 'left' },
         sourceStageBlockId: undefined,
         targetStageBlockId: undefined
+      })
+    );
+  });
+
+  test('keeps an existing note side when normalizing stage-to-note annotation links', () => {
+    const stages = [stage('stage_1', 160, 160)];
+    const notes = [note('note_1', 220, 360)];
+
+    expect(
+      normalizeArrowSemantics(stages, notes, {
+        id: 'arrow_1',
+        start: [250, 235],
+        end: [390, 412],
+        color: '#0f766e',
+        width: 3,
+        tracked: false,
+        sourceRef: { kind: 'stage', id: 'stage_1', side: 'bottom' },
+        targetRef: { kind: 'note', id: 'note_1', side: 'right' }
+      })
+    ).toEqual(
+      expect.objectContaining({
+        sourceRef: { kind: 'stage', id: 'stage_1', side: 'bottom' },
+        targetRef: { kind: 'note', id: 'note_1', side: 'right' }
       })
     );
   });
@@ -191,10 +214,33 @@ describe('boardGeometry', () => {
     ).toEqual(
       expect.objectContaining({
         tracked: false,
-        sourceRef: { kind: 'note', id: 'note_1', side: 'top' },
+        sourceRef: { kind: 'note', id: 'note_1', side: 'left' },
         targetRef: { kind: 'stage', id: 'stage_1', side: 'bottom' },
         sourceStageBlockId: undefined,
         targetStageBlockId: undefined
+      })
+    );
+  });
+
+  test('keeps an existing note side when normalizing note-to-stage annotation links', () => {
+    const stages = [stage('stage_1', 160, 160)];
+    const notes = [note('note_1', 220, 360)];
+
+    expect(
+      normalizeArrowSemantics(stages, notes, {
+        id: 'arrow_1',
+        start: [390, 412],
+        end: [250, 235],
+        color: '#0f766e',
+        width: 3,
+        tracked: false,
+        sourceRef: { kind: 'note', id: 'note_1', side: 'right' },
+        targetRef: { kind: 'stage', id: 'stage_1', side: 'bottom' }
+      })
+    ).toEqual(
+      expect.objectContaining({
+        sourceRef: { kind: 'note', id: 'note_1', side: 'right' },
+        targetRef: { kind: 'stage', id: 'stage_1', side: 'bottom' }
       })
     );
   });
@@ -362,7 +408,7 @@ describe('boardGeometry', () => {
       })
     ).toEqual({
       start: [265, 310],
-      end: [305, 360]
+      end: [220, 412]
     });
   });
 
@@ -382,7 +428,7 @@ describe('boardGeometry', () => {
         targetRef: { kind: 'stage', id: 'stage_1', side: 'right' }
       })
     ).toEqual({
-      start: [305, 360],
+      start: [220, 412],
       end: [265, 310]
     });
   });

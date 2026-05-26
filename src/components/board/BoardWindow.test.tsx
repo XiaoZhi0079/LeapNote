@@ -843,6 +843,42 @@ describe('BoardWindow freeform board', () => {
     });
   });
 
+  test('selecting a stage-note arrow shows visible anchors on the stage bottom and fixed note side', async () => {
+    await renderBoard();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    fireEvent.change(screen.getByLabelText('阶段标题'), { target: { value: '验证' } });
+    fireEvent.click(screen.getByRole('button', { name: '新增便签' }));
+    fireEvent.change(screen.getByLabelText('便签内容'), { target: { value: '补充说明' } });
+
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+    setStrokeLayerRect(0, 0, 1800, 1200);
+
+    fireEvent.click(screen.getByRole('button', { name: '箭头' }));
+    const stageCard = document.querySelector('.stage-card-block');
+    const noteCard = document.querySelector('.freeform-note');
+    if (!stageCard || !noteCard) throw new Error('board elements are missing');
+    firePointer(stageCard, 'pointerdown', 220, 220);
+    firePointer(surface, 'pointermove', 260, 350);
+    firePointer(surface, 'pointerup', 260, 350);
+    await waitFor(() => expect(arrowPath()).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: '选择' }));
+    const arrowHitTarget = document.querySelector('.freeform-arrow-hit-target');
+    if (!arrowHitTarget) throw new Error('arrow hit target is missing');
+    fireEvent.click(arrowHitTarget);
+
+    await waitFor(() => {
+      expect(stageCard).toHaveClass('is-using-bottom-anchor');
+      expect(noteCard).toHaveClass('is-using-left-anchor');
+      expect(stageCard.querySelector('.arrow-anchor-dot')).toBeInTheDocument();
+      expect(noteCard.querySelector('.arrow-anchor-dot')).toBeInTheDocument();
+      expect(arrowAnchors()[0]).toHaveAttribute('r', '7');
+      expect(arrowAnchors()[1]).toHaveAttribute('r', '7');
+    });
+  });
+
   test('dragging from a stage to a note previews annotation target and bottom anchor classes', async () => {
     await renderBoard();
 

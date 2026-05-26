@@ -171,7 +171,7 @@ export const normalizeArrowSemantics = (
       targetRef: {
         kind: 'note',
         id: targetBounds.id,
-        side: closestNoteSideToPoint(targetBounds, stageBottom)
+        side: normalizeConnectorSide(targetBounds, arrow.targetRef?.side, stageBottom)
       }
     });
   }
@@ -183,7 +183,7 @@ export const normalizeArrowSemantics = (
       sourceRef: {
         kind: 'note',
         id: sourceBounds.id,
-        side: closestNoteSideToPoint(sourceBounds, stageBottom)
+        side: normalizeConnectorSide(sourceBounds, arrow.sourceRef?.side, stageBottom)
       },
       targetRef: { kind: 'stage', id: targetBounds.id, side: 'bottom' }
     });
