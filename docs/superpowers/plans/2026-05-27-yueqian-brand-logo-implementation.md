@@ -18,7 +18,7 @@
 - Modify `src-tauri/tauri.conf.json`: change `productName` to `Leapnote`, identifier to `com.leapnote.desktop`, and keep the main native window title as `跃签`.
 - Create `src-tauri/icons/yueqian.svg`: keep an editable vector source for the logo.
 - Modify `src-tauri/icons/icon.ico`: regenerate the Windows icon from the confirmed logo.
-- Modify `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, and `src-tauri/Cargo.lock` so build artifacts use `leapnote`.
+- Modify `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, and `src-tauri/Cargo.lock` so package/crate names use `leapnote` and the Cargo release binary uses `Leapnote`.
 - No changes to storage keys, database names, Cloudflare docs, or broad internal TypeScript/Rust domain symbols.
 
 ### Task 1: Visible Brand Test
@@ -89,7 +89,19 @@ Change:
 to:
 
 ```json
-"productName": "跃签"
+"productName": "Leapnote"
+```
+
+Change:
+
+```json
+"identifier": "com.notehelper.desktop"
+```
+
+to:
+
+```json
+"identifier": "com.leapnote.desktop"
 ```
 
 Change:

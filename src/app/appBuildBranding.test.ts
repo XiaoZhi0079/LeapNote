@@ -22,6 +22,8 @@ describe('app build branding', () => {
     expect(packageJson.name).toBe('leapnote');
     expect(cargoToml).toContain('name = "leapnote"');
     expect(cargoToml).toContain('name = "leapnote_lib"');
+    expect(cargoToml).toContain('name = "Leapnote"');
+    expect(cargoToml).toContain('path = "src/main.rs"');
     expect(cargoMain).toContain('leapnote_lib::run()');
     expect(traySource).not.toContain('NoteHelper');
   });

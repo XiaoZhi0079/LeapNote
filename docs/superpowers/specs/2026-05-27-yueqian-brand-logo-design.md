@@ -69,7 +69,7 @@
 - 主窗口标题从 `NoteHelper` 改为 `跃签`。
 - 可见 UI 文案中的品牌名统一为 `跃签`。
 - 更新 app icon 源文件，并重新生成 Windows `.ico`。
-- npm/Cargo 工程名从 `notehelper` 改为 `leapnote`，使 release 可执行文件输出为 `leapnote.exe`。
+- npm/Cargo 工程名从 `notehelper` 改为 `leapnote`，并显式配置 Cargo bin target `Leapnote`，使 release 可执行文件输出为 `Leapnote.exe`。
 - 保留数据存储 key 和数据库名不强制迁移，避免为了品牌更名引入不必要风险。
 
 不在第一版处理：
