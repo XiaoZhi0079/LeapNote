@@ -33,7 +33,7 @@ pub fn run() {
             commands::start_dragging_current_window
         ])
         .build(tauri::generate_context!())
-        .expect("error while building NoteHelper");
+        .expect("error while building Leapnote");
 
     app.run(|app_handle, event| {
         if let tauri::RunEvent::ExitRequested { api, .. } = event {

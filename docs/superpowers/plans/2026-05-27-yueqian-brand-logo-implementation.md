@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Rename the visible desktop app brand to `跃签` and replace the Windows app icon with the confirmed LeapNote-style logo.
+**Goal:** Rename the visible desktop app brand to `跃签`, use `Leapnote` for build artifacts, and replace the Windows app icon with the confirmed Leapnote-style logo.
 
-**Architecture:** Keep the change at the presentation/configuration boundary. Visible strings move from `NoteHelper` to `跃签`; internal code names, storage keys, package names, sync docs, and database names remain unchanged to avoid data migration risk.
+**Architecture:** Keep user-facing UI strings in Chinese as `跃签`, while build/system identifiers use ASCII `Leapnote`/`leapnote`. Storage keys, sync docs, database names, and broad TypeScript/Rust domain symbols remain unchanged to avoid data migration risk.
 
 **Tech Stack:** React 18, TypeScript, Vitest, Vite, Tauri 2, Windows `.ico` app icon.
 
@@ -15,10 +15,11 @@
 - Modify `src/components/console/ConsoleWindow.test.tsx`: add a focused test for the console window brand title.
 - Modify `src/components/console/ConsoleWindow.tsx`: render `跃签` in the main window shell title.
 - Modify `index.html`: change the browser document title to `跃签`.
-- Modify `src-tauri/tauri.conf.json`: change `productName` and the main native window title to `跃签`.
+- Modify `src-tauri/tauri.conf.json`: change `productName` to `Leapnote`, identifier to `com.leapnote.desktop`, and keep the main native window title as `跃签`.
 - Create `src-tauri/icons/yueqian.svg`: keep an editable vector source for the logo.
 - Modify `src-tauri/icons/icon.ico`: regenerate the Windows icon from the confirmed logo.
-- No changes to `package.json`, `Cargo.toml`, storage keys, database names, Cloudflare docs, or internal TypeScript/Rust symbols.
+- Modify `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, and `src-tauri/Cargo.lock` so build artifacts use `leapnote`.
+- No changes to storage keys, database names, Cloudflare docs, or broad internal TypeScript/Rust domain symbols.
 
 ### Task 1: Visible Brand Test
 

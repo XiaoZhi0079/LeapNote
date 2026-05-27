@@ -1,12 +1,12 @@
 [package]
-name = "notehelper"
+name = "leapnote"
 version = "0.1.0"
-description = "NoteHelper Windows desktop app"
-authors = ["NoteHelper"]
+description = "Leapnote Windows desktop app"
+authors = ["Leapnote"]
 edition = "2021"
 
 [lib]
-name = "notehelper_lib"
+name = "leapnote_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

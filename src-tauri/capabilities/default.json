@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default permissions for NoteHelper desktop windows",
+  "description": "Default permissions for Leapnote desktop windows",
   "windows": ["main", "detached-card-*", "board-*"],
   "permissions": [
     "core:default",
