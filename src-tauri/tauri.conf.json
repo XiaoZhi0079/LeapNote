@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "NoteHelper",
+  "productName": "跃签",
   "version": "0.1.0",
   "identifier": "com.notehelper.desktop",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "NoteHelper",
+        "title": "跃签",
         "width": 320,
         "height": 460,
         "resizable": true,

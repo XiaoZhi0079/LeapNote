@@ -131,6 +131,12 @@ describe('ConsoleWindow', () => {
     vi.restoreAllMocks();
   });
 
+  test('renders the Yueqian brand in the console window title', async () => {
+    await renderConsoleWithState({ cards: [], nodes: [], edges: [], boardScenes: [], stageBlocks: [] });
+
+    expect(screen.getByRole('heading', { name: '跃签' })).toBeInTheDocument();
+  });
+
   test('new card flow only asks for a goal instead of a card title', async () => {
     localStorage.clear();
     render(

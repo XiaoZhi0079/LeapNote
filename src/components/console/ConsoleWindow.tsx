@@ -658,7 +658,7 @@ export const ConsoleWindow = () => {
   };
 
   return (
-    <WindowShell title="NoteHelper" className="console-window">
+    <WindowShell title="跃签" className="console-window">
       <main className="console-body">
         {isTrashView || isCompletedView ? (
           <div className="trash-toolbar" aria-label="回收站导航">
