@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   closeDetachedCard,
+  confirmCurrentWindowReadyForExit,
   emitDetachedCardDragMove,
   emitDetachedCardDockConfirm,
   emitDetachedCardDrop,
@@ -13,6 +14,7 @@ import {
   onDetachedCardDragMove,
   onDetachedCardDrop,
   onDetachedCardRecall,
+  onAppBeforeExit,
   openBoard,
   openDetachedCard,
   prepareDetachedCard,
@@ -77,6 +79,10 @@ describe('windowBridge browser fallback', () => {
     await expect(getCurrentWindowOuterPosition()).resolves.toBeNull();
   });
 
+  test('does not confirm app exit readiness when Tauri is unavailable', async () => {
+    await expect(confirmCurrentWindowReadyForExit()).resolves.toBe(false);
+  });
+
   test('does not emit detached card drag move events when Tauri is unavailable', async () => {
     await expect(
       emitDetachedCardDragMove({ cardId: 'card_1', screenX: 10, screenY: 20, height: 54 })
@@ -100,19 +106,23 @@ describe('windowBridge browser fallback', () => {
     const onDrop = vi.fn();
     const onDockConfirm = vi.fn();
     const onRecall = vi.fn();
+    const onBeforeExit = vi.fn();
 
     const unlistenDragMove = await onDetachedCardDragMove(onDragMove);
     const unlistenDrop = await onDetachedCardDrop(onDrop);
     const unlistenDockConfirm = await onDetachedCardDockConfirm(onDockConfirm);
     const unlistenRecall = await onDetachedCardRecall(onRecall);
+    const unlistenBeforeExit = await onAppBeforeExit(onBeforeExit);
 
     expect(unlistenDragMove()).toBeUndefined();
     expect(unlistenDrop()).toBeUndefined();
     expect(unlistenDockConfirm()).toBeUndefined();
     expect(unlistenRecall()).toBeUndefined();
+    expect(unlistenBeforeExit()).toBeUndefined();
     expect(onDragMove).not.toHaveBeenCalled();
     expect(onDrop).not.toHaveBeenCalled();
     expect(onDockConfirm).not.toHaveBeenCalled();
     expect(onRecall).not.toHaveBeenCalled();
+    expect(onBeforeExit).not.toHaveBeenCalled();
   });
 });

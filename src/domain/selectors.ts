@@ -68,14 +68,14 @@ export const getCurrentStageBlock = (state: NoteHelperState, cardId: string): St
 
 export const getCurrentStageText = (state: NoteHelperState, cardId: string): string => {
   const currentStageBlock = getCurrentStageBlock(state, cardId);
-  if (currentStageBlock) return currentStageBlock.title;
+  if (currentStageBlock) return currentStageBlock.title || '未命名阶段';
 
   const nodes = getNodesForCard(state, cardId);
   const currentNode = getCurrentNode(state, cardId);
   if (currentNode) return currentNode.text;
 
   const firstStageBlock = getStageBlocksForCard(state, cardId)[0];
-  if (firstStageBlock) return firstStageBlock.title;
+  if (firstStageBlock) return firstStageBlock.title || '未命名阶段';
 
   const firstNode = nodes[0];
   return firstNode?.text ?? '未设置当前阶段';

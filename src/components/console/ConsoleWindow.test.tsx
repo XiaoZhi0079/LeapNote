@@ -169,10 +169,69 @@ describe('ConsoleWindow', () => {
     expect(screen.getByText('当前阶段：未设置当前阶段')).toBeInTheDocument();
   });
 
+  test('flushes a newly created card before opening its board window', async () => {
+    localStorage.clear();
+    let persistedCardWasAvailableWhenOpening = false;
+    const open = vi.spyOn(window, 'open').mockImplementation(() => {
+      const persistedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{"cards":[]}') as NoteHelperState;
+      persistedCardWasAvailableWhenOpening = persistedState.cards.some((card) => card.goal === '刚建即打开画板');
+      return null;
+    });
+    render(
+      <NoteHelperStoreProvider>
+        <ConsoleWindow />
+      </NoteHelperStoreProvider>
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
+    await userEvent.type(screen.getByLabelText('目标'), '刚建即打开画板');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+    expect(screen.getByText('刚建即打开画板')).toBeInTheDocument();
+    localStorage.removeItem('notehelper.state');
+
+    await userEvent.click(screen.getByRole('button', { name: '打开画板' }));
+
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+    expect(persistedCardWasAvailableWhenOpening).toBe(true);
+  });
+
+  test('does not open the board when the pre-open state flush fails', async () => {
+    localStorage.clear();
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    render(
+      <NoteHelperStoreProvider>
+        <ConsoleWindow />
+      </NoteHelperStoreProvider>
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
+    await userEvent.type(screen.getByLabelText('目标'), '保存失败也打开画板');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() => {
+      const persistedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{"cards":[]}') as NoteHelperState;
+      expect(persistedState.cards.some((card) => card.goal === '保存失败也打开画板')).toBe(true);
+    });
+
+    const originalSetItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function setItem(this: Storage, key: string, value: string) {
+      if (key === 'notehelper.state') throw new Error('simulated save failure');
+      return originalSetItem.call(this, key, value);
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: '打开画板' }));
+
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(open).not.toHaveBeenCalled();
+  });
+
   test('drags a compact console card out of the slot area as the same card', async () => {
     localStorage.clear();
     vi.spyOn(window, 'open').mockReturnValue(null);
     vi.mocked(prepareDetachedCard).mockClear();
+    vi.mocked(openDetachedCardAt).mockClear();
     vi.mocked(showDetachedCardAt).mockClear();
     window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
     Element.prototype.setPointerCapture = vi.fn();
@@ -190,23 +249,24 @@ describe('ConsoleWindow', () => {
     const card = screen.getByRole('button', { name: /脱离插槽卡片/ });
     const dragTarget = card.closest('article') as HTMLElement;
     fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 1, clientX: 20, clientY: 20 });
-    await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
+    expect(prepareDetachedCard).not.toHaveBeenCalled();
 
     fireEvent.pointerMove(dragTarget, { pointerId: 1, clientX: 78, clientY: 22 });
     expect(document.querySelector('.drag-card-ghost')).toHaveTextContent('脱离插槽卡片');
     expect(document.querySelector('.drag-card-ghost')).toHaveTextContent('当前阶段：未设置当前阶段');
     await waitFor(() => expect(document.querySelector('.outbound-placeholder')).toBeInTheDocument());
-    await waitFor(() => expect(showDetachedCardAt).toHaveBeenCalledTimes(1));
+    expect(showDetachedCardAt).not.toHaveBeenCalled();
     fireEvent.pointerUp(dragTarget, { pointerId: 1, clientX: 78, clientY: 22 });
 
     await waitFor(() => expect(screen.queryByRole('button', { name: /脱离插槽卡片/ })).not.toBeInTheDocument());
-    expect(showDetachedCardAt).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(openDetachedCardAt).toHaveBeenCalledTimes(1));
   });
 
-  test('opens a temporary floating card as soon as drag crosses the detach threshold', async () => {
+  test('keeps the drag ghost visible until a console card is dropped outside the list', async () => {
     localStorage.clear();
     vi.spyOn(window, 'open').mockReturnValue(null);
     vi.mocked(prepareDetachedCard).mockClear();
+    vi.mocked(openDetachedCardAt).mockClear();
     vi.mocked(showDetachedCardAt).mockClear();
     vi.mocked(moveDetachedCardTo).mockClear();
     vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1000);
@@ -227,23 +287,33 @@ describe('ConsoleWindow', () => {
     const card = screen.getByRole('button', { name: /拖出后可见/ });
     const dragTarget = card.closest('article') as HTMLElement;
     fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 4, clientX: 20, clientY: 20 });
-    await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
+    expect(prepareDetachedCard).not.toHaveBeenCalled();
 
     fireEvent.pointerMove(dragTarget, { pointerId: 4, clientX: 70, clientY: 22 });
 
-    await waitFor(() => expect(showDetachedCardAt).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument());
+    expect(showDetachedCardAt).not.toHaveBeenCalled();
+    expect(document.querySelector('.drag-card-ghost')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /拖出后可见/ })).toBeInTheDocument();
 
     fireEvent.pointerMove(dragTarget, { pointerId: 4, clientX: 85, clientY: 28 });
 
-    await waitFor(() => expect(moveDetachedCardTo).toHaveBeenCalledTimes(1));
+    expect(moveDetachedCardTo).not.toHaveBeenCalled();
+    fireEvent.pointerUp(dragTarget, { pointerId: 4, clientX: 85, clientY: 28 });
+
+    await waitFor(() => expect(openDetachedCardAt).toHaveBeenCalledTimes(1));
   });
 
-  test('prepares a hidden floating card before dragging starts on hover', async () => {
+  test('keeps the released ghost visible until the detached window opens', async () => {
     localStorage.clear();
     vi.spyOn(window, 'open').mockReturnValue(null);
-    vi.mocked(prepareDetachedCard).mockClear();
+    let finishOpen: (() => void) | undefined;
+    vi.mocked(openDetachedCardAt).mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finishOpen = () => resolve(true);
+        })
+    );
+    mockWindowScreenOrigin(0, 0);
     window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
     Element.prototype.setPointerCapture = vi.fn();
     Element.prototype.releasePointerCapture = vi.fn();
@@ -254,14 +324,107 @@ describe('ConsoleWindow', () => {
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
-    await userEvent.type(screen.getByLabelText('目标'), '悬停预热');
+    await userEvent.type(screen.getByLabelText('目标'), '等待弹出保持可见');
     await userEvent.click(screen.getByRole('button', { name: '保存' }));
 
-    const card = screen.getByRole('button', { name: /悬停预热/ });
+    const card = screen.getByRole('button', { name: /等待弹出保持可见/ });
     const dragTarget = card.closest('article') as HTMLElement;
-    fireEvent.pointerEnter(dragTarget, { pointerId: 6, clientX: 20, clientY: 20 });
+    fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 12, clientX: 20, clientY: 20 });
+    fireEvent.pointerMove(dragTarget, { pointerId: 12, clientX: 90, clientY: 25 });
+    fireEvent.pointerUp(dragTarget, { pointerId: 12, clientX: 120, clientY: 30 });
 
-    await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(openDetachedCardAt).toHaveBeenCalledTimes(1));
+    expect(document.querySelector('.drag-card-ghost')).toHaveTextContent('等待弹出保持可见');
+    expect(document.querySelector('.drag-card-ghost')).toHaveClass('is-opening');
+
+    await act(async () => {
+      finishOpen?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: /等待弹出保持可见/ })).not.toBeInTheDocument());
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
+  });
+
+  test('uses the pointer-up coordinates when opening a card dropped outside the console', async () => {
+    localStorage.clear();
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(openDetachedCardAt).mockClear();
+    mockWindowScreenOrigin(0, 0);
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    render(
+      <NoteHelperStoreProvider>
+        <ConsoleWindow />
+      </NoteHelperStoreProvider>
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
+    await userEvent.type(screen.getByLabelText('目标'), '松手位置开窗');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    const card = screen.getByRole('button', { name: /松手位置开窗/ });
+    const dragTarget = card.closest('article') as HTMLElement;
+    fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 10, clientX: 20, clientY: 20 });
+    fireEvent.pointerMove(dragTarget, { pointerId: 10, clientX: 70, clientY: 22 });
+    fireEvent.pointerUp(dragTarget, { pointerId: 10, clientX: 110, clientY: 50 });
+
+    await waitFor(() => expect(openDetachedCardAt).toHaveBeenCalledWith(expect.any(String), 90, 30));
+  });
+
+  test('keeps a card in the console if opening the detached window fails', async () => {
+    localStorage.clear();
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(openDetachedCardAt).mockRejectedValueOnce(new Error('native open failed'));
+    mockWindowScreenOrigin(0, 0);
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    render(
+      <NoteHelperStoreProvider>
+        <ConsoleWindow />
+      </NoteHelperStoreProvider>
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
+    await userEvent.type(screen.getByLabelText('目标'), '开窗失败仍留在控制台');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    const card = screen.getByRole('button', { name: /开窗失败仍留在控制台/ });
+    const dragTarget = card.closest('article') as HTMLElement;
+    fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 6, clientX: 20, clientY: 20 });
+    fireEvent.pointerMove(dragTarget, { pointerId: 6, clientX: 90, clientY: 25 });
+    fireEvent.pointerUp(dragTarget, { pointerId: 6, clientX: 120, clientY: 30 });
+
+    await waitFor(() => expect(openDetachedCardAt).toHaveBeenCalledTimes(1));
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /开窗失败仍留在控制台/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /开窗失败仍留在控制台/ }).closest('article')).toHaveClass('is-recalled');
+    const savedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
+    expect(savedState.cards[0]).toMatchObject({ goal: '开窗失败仍留在控制台', placement: 'slot' });
+  });
+
+  test('does not prepare hidden detached windows while hovering slot cards', async () => {
+    localStorage.clear();
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(prepareDetachedCard).mockClear();
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    render(
+      <NoteHelperStoreProvider>
+        <ConsoleWindow />
+      </NoteHelperStoreProvider>
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
+    await userEvent.type(screen.getByLabelText('目标'), '不再隐藏预热');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    const card = screen.getByRole('button', { name: /不再隐藏预热/ });
+    fireEvent.pointerEnter(card.closest('article') as HTMLElement, { pointerId: 6, clientX: 20, clientY: 20 });
+
+    expect(prepareDetachedCard).not.toHaveBeenCalled();
   });
 
   test('reorders slot cards when a console card is dropped inside the card list', async () => {
@@ -353,11 +516,11 @@ describe('ConsoleWindow', () => {
     const dragTarget = card.closest('article') as HTMLElement;
     fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 5, clientX: 20, clientY: 20 });
     fireEvent.pointerMove(dragTarget, { pointerId: 5, clientX: 130, clientY: 24 });
-    await waitFor(() => expect(showDetachedCardAt).toHaveBeenCalledTimes(1));
+    expect(showDetachedCardAt).not.toHaveBeenCalled();
 
     fireEvent.pointerCancel(dragTarget, { pointerId: 5, clientX: 80, clientY: 24 });
 
-    await waitFor(() => expect(hideDetachedCard).toHaveBeenCalledTimes(1));
+    expect(hideDetachedCard).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /拖回取消/ })).toBeInTheDocument();
   });
 
@@ -388,6 +551,69 @@ describe('ConsoleWindow', () => {
     await userEvent.click(card);
 
     await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+  });
+
+  test('does not hide a console card when it is only selected or moved below the drag threshold', async () => {
+    localStorage.clear();
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    render(
+      <NoteHelperStoreProvider>
+        <ConsoleWindow />
+      </NoteHelperStoreProvider>
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
+    await userEvent.type(screen.getByLabelText('目标'), '轻触不消失');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    const card = screen.getByRole('button', { name: /轻触不消失/ });
+    const dragTarget = card.closest('article') as HTMLElement;
+    fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 13, clientX: 20, clientY: 20 });
+
+    expect(dragTarget).not.toHaveClass('is-dragging-origin');
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
+
+    fireEvent.pointerMove(dragTarget, { pointerId: 13, clientX: 42, clientY: 25 });
+
+    expect(dragTarget).not.toHaveClass('is-dragging-origin');
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
+
+    fireEvent.pointerUp(dragTarget, { pointerId: 13, clientX: 42, clientY: 25 });
+
+    expect(screen.getByRole('button', { name: /轻触不消失/ })).toBeInTheDocument();
+  });
+
+  test('shows the original card again when a dragged console card returns inside the list', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    await renderConsoleWithState({
+      cards: [cardFixture('card_1', '拖回列表内不消失', 'slot', 1000)],
+      nodes: [],
+      edges: []
+    });
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+
+    const card = screen.getByRole('button', { name: /拖回列表内不消失/ });
+    const dragTarget = card.closest('article') as HTMLElement;
+    fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 14, clientX: 20, clientY: 140 });
+    fireEvent.pointerMove(dragTarget, { pointerId: 14, clientX: 360, clientY: 140 });
+
+    expect(dragTarget).toHaveClass('is-dragging-origin');
+    expect(document.querySelector('.drag-card-ghost')).toBeInTheDocument();
+
+    fireEvent.pointerMove(dragTarget, { pointerId: 14, clientX: 80, clientY: 140 });
+
+    expect(dragTarget).not.toHaveClass('is-dragging-origin');
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
+
+    fireEvent.pointerUp(dragTarget, { pointerId: 14, clientX: 80, clientY: 140 });
+
+    expect(screen.getByRole('button', { name: /拖回列表内不消失/ })).toBeInTheDocument();
   });
 
   test('does not edit a card goal by double clicking the goal text', async () => {

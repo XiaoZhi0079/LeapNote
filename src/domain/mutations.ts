@@ -10,6 +10,7 @@ import type {
   StageCardBlock,
   SyncMeta
 } from './types';
+import { limitHistoryItemsByBudget, MAX_BOARD_SCENE_HISTORY_ITEMS } from './boardSceneHistoryLimits';
 
 const syncMeta = (now: string): SyncMeta => ({
   deviceId: null,
@@ -71,6 +72,50 @@ const nextCardSortOrder = (cards: Card[]): number =>
 const retentionMs = 30 * 24 * 60 * 60 * 1000;
 const boardScenes = (state: NoteHelperState): BoardScene[] => state.boardScenes ?? [];
 const stageBlocks = (state: NoteHelperState): StageCardBlock[] => state.stageBlocks ?? [];
+const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object';
+
+const sceneHasNestedDeleteSnapshotHistory = (sceneJson: unknown): boolean => {
+  if (!isRecord(sceneJson) || !Array.isArray(sceneJson.history)) return false;
+  return sceneJson.history.some((item) => {
+    if (!isRecord(item) || item.kind !== 'delete' || !isRecord(item.previousScene)) return false;
+    return Array.isArray(item.previousScene.history) && item.previousScene.history.length > 0;
+  });
+};
+
+const sceneHistoryRequiresNormalization = (sceneJson: unknown): boolean => {
+  if (!isRecord(sceneJson) || !Array.isArray(sceneJson.history)) return false;
+  if (sceneHasNestedDeleteSnapshotHistory(sceneJson)) return true;
+  if (sceneJson.history.length > MAX_BOARD_SCENE_HISTORY_ITEMS) return true;
+  return limitHistoryItemsByBudget(sceneJson.history).length !== sceneJson.history.length;
+};
+
+const normalizeBoardSceneHistory = (sceneJson: unknown): unknown => {
+  if (!isRecord(sceneJson) || !Array.isArray(sceneJson.history)) return sceneJson;
+  let changed = false;
+  const history = sceneJson.history.map((item) => {
+    if (!isRecord(item) || item.kind !== 'delete' || !isRecord(item.previousScene)) return item;
+    const previousHistory = item.previousScene.history;
+    if (!Array.isArray(previousHistory) || previousHistory.length === 0) return item;
+    changed = true;
+    return {
+      ...item,
+      previousScene: {
+        ...item.previousScene,
+        history: []
+      }
+    };
+  });
+  const limitedHistory = limitHistoryItemsByBudget(history);
+  const wasLimited =
+    limitedHistory.length !== history.length || limitedHistory.some((item, index) => item !== history[index]);
+  return changed || wasLimited ? { ...sceneJson, history: limitedHistory } : sceneJson;
+};
+
+export const hasNestedBoardSceneHistory = (state: NoteHelperState): boolean =>
+  boardScenes(state).some((scene) => sceneHasNestedDeleteSnapshotHistory(scene.sceneJson));
+
+export const hasBoardSceneHistoryRequiringNormalization = (state: NoteHelperState): boolean =>
+  boardScenes(state).some((scene) => sceneHistoryRequiresNormalization(scene.sceneJson));
 
 export type CreateCardInput = {
   id: string;
@@ -176,7 +221,10 @@ export const normalizeDetachedCardVisibility = (state: NoteHelperState): NoteHel
 
 export const normalizeNoteHelperState = (state: NoteHelperState): NoteHelperState => ({
   ...state,
-  boardScenes: boardScenes(state),
+  boardScenes: boardScenes(state).map((scene) => ({
+    ...scene,
+    sceneJson: normalizeBoardSceneHistory(scene.sceneJson)
+  })),
   stageBlocks: stageBlocks(state),
   cards: state.cards.map((card) => ({
     ...card,
@@ -313,7 +361,7 @@ export const createStageCardBlock = (
     note: input.note?.trim() ?? '',
     x: input.x,
     y: input.y,
-    colorStatus: input.colorStatus ?? 'default',
+    colorStatus: input.colorStatus ?? 'active',
     createdAt: input.now,
     updatedAt: input.now,
     sync: syncMeta(input.now)

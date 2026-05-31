@@ -13,6 +13,7 @@ import {
   deleteNode,
   deleteStageCardBlock,
   dockCardAt,
+  hasBoardSceneHistoryRequiringNormalization,
   markCurrentNode,
   markCurrentStageBlock,
   moveCardToTrash,
@@ -33,12 +34,16 @@ import {
   updateStageCardBlock
 } from '../domain/mutations';
 import type { ColorStatus, DetachedPosition } from '../domain/types';
-import type { NoteHelperRepository } from '../domain/repository';
+import type { NoteHelperRepository, SaveStateOptions } from '../domain/repository';
 import { TauriSqliteRepository } from '../domain/tauriSqliteRepository';
 import type { NoteHelperState } from '../domain/types';
+import { parseWindowRoute } from './routeWindow';
+import { confirmCurrentWindowReadyForExit, onAppBeforeExit } from './windowBridge';
 
 type StoreContextValue = {
   state: NoteHelperState;
+  isLoaded: boolean;
+  flushStateAction(): Promise<void>;
   createCardAction(title: string, goal: string): string;
   updateCardAction(cardId: string, title: string, goal: string, colorStatus?: ColorStatus): void;
   detachCardAction(cardId: string, detachedPosition?: DetachedPosition): void;
@@ -83,20 +88,52 @@ const now = () => new Date().toISOString();
 const statesMatch = (left: NoteHelperState, right: NoteHelperState) => JSON.stringify(left) === JSON.stringify(right);
 const normalizeLoadedState = (loadedState: NoteHelperState) =>
   hasTauri() ? normalizeDetachedCardVisibility(normalizeNoteHelperState(loadedState)) : normalizeNoteHelperState(loadedState);
+export const shouldSkipSaveAfterNormalize = (
+  loadedState: NoteHelperState,
+  nextState: NoteHelperState,
+  compareStates: (left: NoteHelperState, right: NoteHelperState) => boolean = statesMatch
+): boolean => {
+  if (hasBoardSceneHistoryRequiringNormalization(loadedState)) return false;
+  return compareStates(loadedState, nextState);
+};
+
+export const getSaveStateOptionsForSearch = (search: string): SaveStateOptions => {
+  const route = parseWindowRoute(search);
+  if (route.kind === 'board') return { scope: { kind: 'board', cardId: route.cardId } };
+  if (route.kind === 'detached-card') return { scope: { kind: 'detached-card', cardId: route.cardId } };
+  return { scope: 'console' };
+};
+
+export const readRevisionAfterPendingSave = async (
+  pendingSave: Promise<void>,
+  getRevision: () => Promise<string | null>
+): Promise<string | null> => {
+  await pendingSave.catch(() => undefined);
+  return getRevision();
+};
 
 export const NoteHelperStoreProvider = ({ children }: { children: React.ReactNode }) => {
   const [state, setState] = useState<NoteHelperState>(() => createInitialState());
+  const [isLoaded, setIsLoaded] = useState(false);
+  const stateRef = useRef(state);
   const hasLoadedRef = useRef(false);
   const skipNextSaveRef = useRef(false);
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
 
   useEffect(() => {
     void repositoryPromise
       .then((repository) => repository.loadState())
       .then((loadedState) => {
         const nextState = normalizeLoadedState(loadedState);
-        skipNextSaveRef.current = statesMatch(loadedState, nextState);
+        skipNextSaveRef.current = shouldSkipSaveAfterNormalize(loadedState, nextState);
         hasLoadedRef.current = true;
+        stateRef.current = nextState;
         setState(nextState);
+        setIsLoaded(true);
       });
   }, []);
 
@@ -106,7 +143,7 @@ export const NoteHelperStoreProvider = ({ children }: { children: React.ReactNod
       skipNextSaveRef.current = false;
       return;
     }
-    void repositoryPromise.then((repository) => repository.saveState(state));
+    void enqueueSave(state).catch(() => undefined);
   }, [state]);
 
   useEffect(() => {
@@ -115,14 +152,15 @@ export const NoteHelperStoreProvider = ({ children }: { children: React.ReactNod
 
     const refreshIfChanged = async () => {
       const repository = await repositoryPromise;
-      const revision = await repository.getStateRevision();
+      const revision = await readRevisionAfterPendingSave(saveQueueRef.current, () => repository.getStateRevision());
       if (!isMounted) return;
       if (revision && revision !== lastRevision) {
         lastRevision = revision;
         skipNextSaveRef.current = true;
         const loadedState = await repository.loadState();
         const nextState = normalizeLoadedState(loadedState);
-        skipNextSaveRef.current = statesMatch(loadedState, nextState);
+        skipNextSaveRef.current = shouldSkipSaveAfterNormalize(loadedState, nextState);
+        stateRef.current = nextState;
         setState(nextState);
       }
     };
@@ -144,79 +182,129 @@ export const NoteHelperStoreProvider = ({ children }: { children: React.ReactNod
     };
   }, []);
 
+  useEffect(() => {
+    let isMounted = true;
+    let removeExitListener: (() => void) | null = null;
+
+    void onAppBeforeExit(async () => {
+      if (!hasLoadedRef.current) {
+        await confirmCurrentWindowReadyForExit();
+        return;
+      }
+
+      try {
+        await enqueueSave(stateRef.current);
+      } catch {
+        return;
+      }
+
+      await confirmCurrentWindowReadyForExit();
+    }).then((removeListener) => {
+      if (isMounted) removeExitListener = removeListener;
+      else removeListener();
+    });
+
+    return () => {
+      isMounted = false;
+      removeExitListener?.();
+    };
+  }, []);
+
+  const updateStoreState = (recipe: (current: NoteHelperState) => NoteHelperState) => {
+    const nextState = recipe(stateRef.current);
+    stateRef.current = nextState;
+    setState(nextState);
+  };
+
+  const enqueueSave = (stateToSave: NoteHelperState): Promise<void> => {
+    const saveOperation = saveQueueRef.current
+      .catch(() => undefined)
+      .then(async () => {
+        const repository = await repositoryPromise;
+        await repository.saveState(stateToSave, getSaveStateOptionsForSearch(window.location.search));
+      });
+    saveQueueRef.current = saveOperation.catch(() => undefined);
+    return saveOperation;
+  };
+
   const value = useMemo<StoreContextValue>(
     () => ({
       state,
+      isLoaded,
+      async flushStateAction() {
+        if (!hasLoadedRef.current) return;
+        await enqueueSave(stateRef.current);
+      },
       createCardAction(title, goal) {
         const id = createId('card');
-        setState((current) => createCard(current, { id, title, goal, now: now() }));
+        updateStoreState((current) => createCard(current, { id, title, goal, now: now() }));
         return id;
       },
       updateCardAction(cardId, title, goal, colorStatus) {
-        setState((current) => updateCard(current, cardId, { title, goal, colorStatus, now: now() }));
+        updateStoreState((current) => updateCard(current, cardId, { title, goal, colorStatus, now: now() }));
       },
       detachCardAction(cardId, detachedPosition) {
-        setState((current) => detachCard(current, cardId, now(), detachedPosition));
+        updateStoreState((current) => detachCard(current, cardId, now(), detachedPosition));
       },
       updateDetachedCardPositionAction(cardId, detachedPosition) {
-        setState((current) => updateDetachedCardPosition(current, cardId, detachedPosition, now()));
+        updateStoreState((current) => updateDetachedCardPosition(current, cardId, detachedPosition, now()));
       },
       dockCardAtAction(cardId, insertIndex) {
-        setState((current) => dockCardAt(current, cardId, insertIndex, now()));
+        updateStoreState((current) => dockCardAt(current, cardId, insertIndex, now()));
       },
       completeCardAction(cardId) {
-        setState((current) => completeCard(current, cardId, now()));
+        updateStoreState((current) => completeCard(current, cardId, now()));
       },
       restoreCompletedCardAction(cardId) {
-        setState((current) => restoreCompletedCard(current, cardId, now()));
+        updateStoreState((current) => restoreCompletedCard(current, cardId, now()));
       },
       trashCardAction(cardId) {
-        setState((current) => moveCardToTrash(current, cardId, now()));
+        updateStoreState((current) => moveCardToTrash(current, cardId, now()));
       },
       restoreCardAction(cardId) {
-        setState((current) => restoreCard(current, cardId, now()));
+        updateStoreState((current) => restoreCard(current, cardId, now()));
       },
       restoreAllTrashedCardsAction() {
-        setState((current) => restoreAllTrashedCards(current, now()));
+        updateStoreState((current) => restoreAllTrashedCards(current, now()));
       },
       permanentlyDeleteTrashedCardAction(cardId) {
-        setState((current) => permanentlyDeleteTrashedCard(current, cardId));
+        updateStoreState((current) => permanentlyDeleteTrashedCard(current, cardId));
       },
       permanentlyDeleteAllTrashedCardsAction() {
-        setState((current) => permanentlyDeleteAllTrashedCards(current));
+        updateStoreState((current) => permanentlyDeleteAllTrashedCards(current));
       },
       permanentlyDeleteExpiredAction() {
-        setState((current) => permanentlyDeleteTrashedCards(current, now()));
+        updateStoreState((current) => permanentlyDeleteTrashedCards(current, now()));
       },
       createNodeAction(cardId, text = '新节点', x = 120, y = 120) {
         const id = createId('node');
-        setState((current) => createNode(current, { id, cardId, text, x, y, now: now() }));
+        updateStoreState((current) => createNode(current, { id, cardId, text, x, y, now: now() }));
         return id;
       },
       updateNodeAction(nodeId, text, x, y, colorStatus) {
-        setState((current) => updateNode(current, nodeId, { text, x, y, colorStatus, now: now() }));
+        updateStoreState((current) => updateNode(current, nodeId, { text, x, y, colorStatus, now: now() }));
       },
       deleteNodeAction(nodeId) {
-        setState((current) => deleteNode(current, nodeId, now()));
+        updateStoreState((current) => deleteNode(current, nodeId, now()));
       },
       createEdgeAction(cardId, sourceNodeId, targetNodeId, label = '下一步') {
         const id = createId('edge');
-        setState((current) => createEdge(current, { id, cardId, sourceNodeId, targetNodeId, label, now: now() }));
+        updateStoreState((current) => createEdge(current, { id, cardId, sourceNodeId, targetNodeId, label, now: now() }));
         return id;
       },
       updateEdgeAction(edgeId, label, colorStatus) {
-        setState((current) => updateEdge(current, edgeId, { label, colorStatus, now: now() }));
+        updateStoreState((current) => updateEdge(current, edgeId, { label, colorStatus, now: now() }));
       },
       deleteEdgeAction(edgeId) {
-        setState((current) => deleteEdge(current, edgeId));
+        updateStoreState((current) => deleteEdge(current, edgeId));
       },
       markCurrentNodeAction(cardId, nodeId) {
-        setState((current) => markCurrentNode(current, cardId, nodeId, now()));
+        updateStoreState((current) => markCurrentNode(current, cardId, nodeId, now()));
       },
       createStageCardBlockAction(cardId, title, x, y) {
         const id = createId('stage');
         const sceneElementId = createId('stage_element');
-        setState((current) =>
+        updateStoreState((current) =>
           createStageCardBlock(current, {
             id,
             cardId,
@@ -230,19 +318,19 @@ export const NoteHelperStoreProvider = ({ children }: { children: React.ReactNod
         return id;
       },
       updateStageCardBlockAction(stageBlockId, input) {
-        setState((current) => updateStageCardBlock(current, stageBlockId, { ...input, now: now() }));
+        updateStoreState((current) => updateStageCardBlock(current, stageBlockId, { ...input, now: now() }));
       },
       deleteStageCardBlockAction(stageBlockId) {
-        setState((current) => deleteStageCardBlock(current, stageBlockId, now()));
+        updateStoreState((current) => deleteStageCardBlock(current, stageBlockId, now()));
       },
       markCurrentStageBlockAction(cardId, stageBlockId) {
-        setState((current) => markCurrentStageBlock(current, cardId, stageBlockId, now()));
+        updateStoreState((current) => markCurrentStageBlock(current, cardId, stageBlockId, now()));
       },
       saveBoardSceneAction(cardId, sceneJson) {
-        setState((current) => saveBoardScene(current, cardId, sceneJson, now()));
+        updateStoreState((current) => saveBoardScene(current, cardId, sceneJson, now()));
       },
       restoreBoardSnapshotAction(cardId, input) {
-        setState((current) =>
+        updateStoreState((current) =>
           restoreBoardSnapshot(current, {
             cardId,
             stageBlocks: input.stageBlocks ?? [],
@@ -253,7 +341,7 @@ export const NoteHelperStoreProvider = ({ children }: { children: React.ReactNod
         );
       }
     }),
-    [state]
+    [isLoaded, state]
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;

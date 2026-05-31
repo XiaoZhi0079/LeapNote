@@ -10,9 +10,11 @@ import {
   deleteNode,
   deleteStageCardBlock,
   dockCardAt,
+  hasBoardSceneHistoryRequiringNormalization,
   markCurrentNode,
   markCurrentStageBlock,
   moveCardToTrash,
+  hasNestedBoardSceneHistory,
   normalizeNoteHelperState,
   permanentlyDeleteAllTrashedCards,
   permanentlyDeleteTrashedCard,
@@ -32,6 +34,7 @@ import {
   updateNode
 } from './mutations';
 import { getActiveCards, getCompletedCards, getCurrentStageText, getSlotCardsInOrder } from './selectors';
+import { MAX_BOARD_SCENE_HISTORY_ITEMS } from './boardSceneHistoryLimits';
 
 const now = '2026-05-13T12:00:00.000Z';
 
@@ -337,6 +340,111 @@ describe('domain mutations', () => {
     expect(getCurrentStageText(normalized, 'card_1')).toBe('旧阶段');
   });
 
+  test('normalizes nested delete snapshot history from legacy board scenes', () => {
+    const legacyState = {
+      cards: [cardFixture('card_1', 'A', 'slot', 1000)],
+      nodes: [],
+      edges: [],
+      stageBlocks: [],
+      boardScenes: [
+        {
+          cardId: 'card_1',
+          sceneJson: {
+            notes: [],
+            texts: [],
+            strokes: [],
+            arrows: [],
+            pan: [0, 0],
+            zoom: 1,
+            history: [
+              { kind: 'note', id: 'note_1' },
+              {
+                kind: 'delete',
+                id: 'note_1',
+                previousScene: {
+                  notes: [{ id: 'note_1', text: '旧便签', x: 10, y: 20 }],
+                  texts: [],
+                  strokes: [],
+                  arrows: [],
+                  pan: [0, 0],
+                  zoom: 1,
+                  history: [{ kind: 'note', id: 'note_1' }]
+                },
+                previousStageBlocks: [],
+                previousCurrentStageBlockId: null
+              }
+            ]
+          },
+          updatedAt: now,
+          sync: {
+            deviceId: null,
+            revision: 1,
+            updatedAt: now,
+            deletedAt: null
+          }
+        }
+      ]
+    } as NoteHelperState;
+
+    expect(hasNestedBoardSceneHistory(legacyState)).toBe(true);
+
+    const normalized = normalizeNoteHelperState(legacyState);
+    const sceneJson = normalized.boardScenes?.[0]?.sceneJson as {
+      history?: Array<{ kind?: string; previousScene?: { history?: unknown[] } }>;
+    };
+
+    expect(sceneJson.history?.[1]?.previousScene?.history).toEqual([]);
+    expect(hasNestedBoardSceneHistory(normalized)).toBe(false);
+  });
+
+  test('normalizes overlong board scene history from legacy board scenes', () => {
+    const legacyState = {
+      cards: [cardFixture('card_1', 'A', 'slot', 1000)],
+      nodes: [],
+      edges: [],
+      stageBlocks: [],
+      boardScenes: [
+        {
+          cardId: 'card_1',
+          sceneJson: {
+            notes: [],
+            texts: [],
+            strokes: [],
+            arrows: [],
+            pan: [0, 0],
+            zoom: 1,
+            history: Array.from({ length: MAX_BOARD_SCENE_HISTORY_ITEMS + 6 }, (_, index) => ({
+              kind: 'note',
+              id: `note_${index}`
+            }))
+          },
+          updatedAt: now,
+          sync: {
+            deviceId: null,
+            revision: 1,
+            updatedAt: now,
+            deletedAt: null
+          }
+        }
+      ]
+    } as NoteHelperState;
+
+    expect(hasBoardSceneHistoryRequiringNormalization(legacyState)).toBe(true);
+
+    const normalized = normalizeNoteHelperState(legacyState);
+    const sceneJson = normalized.boardScenes?.[0]?.sceneJson as {
+      history?: Array<{ kind?: string; id?: string }>;
+    };
+
+    expect(sceneJson.history).toHaveLength(MAX_BOARD_SCENE_HISTORY_ITEMS);
+    expect(sceneJson.history?.[0]).toEqual({ kind: 'note', id: 'note_6' });
+    expect(sceneJson.history?.at(-1)).toEqual({
+      kind: 'note',
+      id: `note_${MAX_BOARD_SCENE_HISTORY_ITEMS + 5}`
+    });
+    expect(hasBoardSceneHistoryRequiringNormalization(normalized)).toBe(false);
+  });
+
   test('does not touch unaffected slot cards when docking another card', () => {
     const state = {
       cards: [
@@ -570,7 +678,7 @@ describe('domain mutations', () => {
       id: 'stage_1',
       title: '整理需求',
       note: '',
-      colorStatus: 'default',
+      colorStatus: 'active',
       x: 120,
       y: 160
     });

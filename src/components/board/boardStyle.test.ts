@@ -31,6 +31,42 @@ describe('board styles', () => {
     expect(readCssBlock(boardCss, '.stage-card-block')).toContain(`width: ${stageBlockWidth}px`);
     expect(readCssBlock(boardCss, '.stage-card-block')).toContain(`height: ${stageBlockHeight}px`);
     expect(readCssBlock(boardCss, '.freeform-note')).toContain(`width: ${freeformNoteWidth}px`);
-    expect(readCssBlock(boardCss, '.freeform-note')).toContain(`height: ${freeformNoteHeight}px`);
+    expect(readCssBlock(boardCss, '.freeform-note')).toContain(`min-height: ${freeformNoteHeight}px`);
+    expect(readCssBlock(boardCss, '.freeform-note')).not.toMatch(
+      new RegExp(`\\n\\s*height:\\s*${freeformNoteHeight}px;`)
+    );
+  });
+
+  test('lets sticky notes grow with text instead of scrolling inside the note', () => {
+    const boardCss = readProjectFile('src/styles/board.css');
+
+    expect(readCssBlock(boardCss, '.freeform-note')).toContain('height: auto');
+    expect(readCssBlock(boardCss, '.note-text-editor')).toContain('overflow: visible');
+  });
+
+  test('sizes the flow summary card to its content until it reaches the board limit', () => {
+    const boardCss = readProjectFile('src/styles/board.css');
+    const summaryCardCss = readCssBlock(boardCss, '.board-summary-card');
+
+    expect(summaryCardCss).toContain('width: fit-content');
+    expect(summaryCardCss).toContain('max-width: min(380px, calc(100% - 36px))');
+    expect(summaryCardCss).not.toMatch(/\n\s*width:\s*min\(380px,\s*calc\(100% - 36px\)\);/);
+  });
+
+  test('keeps long flow summary paths inside the summary card', () => {
+    const boardCss = readProjectFile('src/styles/board.css');
+
+    expect(readCssBlock(boardCss, '.summary-path-breadcrumb')).toContain('max-width: 100%');
+    expect(readCssBlock(boardCss, '.summary-path-branch')).toContain('flex-wrap: wrap');
+    expect(readCssBlock(boardCss, '.summary-path-branch')).toContain('max-width: 100%');
+  });
+
+  test('places add-note and add-stage tools at the lower-left corner of the board', () => {
+    const boardCss = readProjectFile('src/styles/board.css');
+    const sideToolbarCss = readCssBlock(boardCss, '.board-side-toolbar');
+
+    expect(sideToolbarCss).toContain('bottom: 18px');
+    expect(sideToolbarCss).toContain('left: 18px');
+    expect(sideToolbarCss).not.toMatch(/\n\s*top:\s*158px;/);
   });
 });

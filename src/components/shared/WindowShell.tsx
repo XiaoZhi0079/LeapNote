@@ -3,11 +3,13 @@ import { closeCurrentWindow, minimizeCurrentWindow, startDraggingCurrentWindow }
 export const WindowShell = ({
   title,
   children,
-  className = ''
+  className = '',
+  onBeforeClose
 }: {
   title: string;
   children: React.ReactNode;
   className?: string;
+  onBeforeClose?: () => Promise<void>;
 }) => (
   <section className={`window-shell ${className}`}>
     <header
@@ -19,10 +21,19 @@ export const WindowShell = ({
       }}
     >
       <span />
-      <h1 data-tauri-drag-region>{title}</h1>
+      {title ? <h1 data-tauri-drag-region>{title}</h1> : <span data-tauri-drag-region aria-hidden="true" />}
       <div className="window-dots">
         <button className="dot dot-yellow" type="button" aria-label="最小化" onClick={() => void minimizeCurrentWindow()} />
-        <button className="dot dot-red" type="button" aria-label="关闭窗口" onClick={() => void closeCurrentWindow()} />
+        <button
+          className="dot dot-red"
+          type="button"
+          aria-label="关闭窗口"
+          onClick={() =>
+            void Promise.resolve(onBeforeClose?.())
+              .then(() => closeCurrentWindow())
+              .catch(() => undefined)
+          }
+        />
       </div>
     </header>
     {children}

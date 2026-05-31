@@ -1,5 +1,6 @@
 import { ArrowLeft, Palette, PanelTopOpen, Pin } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { openBoardAfterStateFlush } from '../../app/openBoardAfterStateFlush';
 import { useNoteHelperStore } from '../../app/NoteHelperStore';
 import {
   closeCurrentWindow,
@@ -43,10 +44,15 @@ const getDraggedCardRect = (cursor: { x: number; y: number }, dragState: DragSta
 };
 
 export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
-  const { state, updateCardAction, updateDetachedCardPositionAction } = useNoteHelperStore();
+  const { state, isLoaded, flushStateAction, updateCardAction, updateDetachedCardPositionAction } = useNoteHelperStore();
   const [isPinned, setIsPinned] = useState(false);
   const [isColorPaletteOpen, setIsColorPaletteOpen] = useState(false);
   const dragStateRef = useRef<DragState | null>(null);
+  const moveLoopRef = useRef<{ element: HTMLElement | null; isRunning: boolean; hasPendingMove: boolean }>({
+    element: null,
+    isRunning: false,
+    hasPendingMove: false
+  });
   const card = state.cards.find((item) => item.id === cardId);
 
   useEffect(() => {
@@ -54,7 +60,10 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
     let disposed = false;
 
     void onDetachedCardDockConfirm((payload) => {
-      if (payload.cardId === cardId) void closeCurrentWindow();
+      if (payload.cardId !== cardId) return;
+      void flushStateAction()
+        .then(() => closeCurrentWindow())
+        .catch(() => undefined);
     }).then((nextUnlisten) => {
       if (disposed) {
         nextUnlisten();
@@ -67,8 +76,9 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
       disposed = true;
       unlisten?.();
     };
-  }, [cardId]);
+  }, [cardId, flushStateAction]);
 
+  if (!card && !isLoaded) return <main className="detached-card-stage">正在加载卡片...</main>;
   if (!card) return <main className="detached-card-stage">未找到卡片</main>;
 
   const currentStage = getCurrentStageText(state, cardId);
@@ -85,6 +95,17 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
     setIsColorPaletteOpen(false);
   };
 
+  const openBoardFromCard = async () => {
+    await openBoardAfterStateFlush(card.id, flushStateAction, openBoard).catch(() => undefined);
+  };
+
+  const recallCard = async () => {
+    await flushStateAction();
+    markCardRecalled(card.id);
+    await openConsole();
+    await emitDetachedCardRecall({ cardId: card.id });
+  };
+
   const releasePointerCapture = (element: HTMLElement, pointerId: number) => {
     try {
       element.releasePointerCapture?.(pointerId);
@@ -98,52 +119,77 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
 
     const element = event.currentTarget;
     const pointerId = event.pointerId;
+    element.setPointerCapture?.(pointerId);
 
     try {
       const [cursor, windowPosition] = await Promise.all([getCursorScreenPosition(), getCurrentWindowOuterPosition()]);
-      if (!cursor || !windowPosition) return;
+      if (!cursor || !windowPosition) {
+        releasePointerCapture(element, pointerId);
+        return;
+      }
 
       dragStateRef.current = {
         pointerId,
         offsetX: cursor.x - windowPosition.x,
         offsetY: cursor.y - windowPosition.y
       };
-      element.setPointerCapture?.(pointerId);
     } catch {
+      releasePointerCapture(element, pointerId);
       dragStateRef.current = null;
     }
   };
 
-  const moveDrag = async (event: React.PointerEvent<HTMLElement>) => {
-    const dragState = dragStateRef.current;
-    if (!dragState || dragState.pointerId !== event.pointerId) return;
-    const element = event.currentTarget;
-
-    try {
-      const cursor = await getCursorScreenPosition();
-      if (!cursor) return;
-
-      const moved = await moveCurrentWindowTo(cursor.x - dragState.offsetX, cursor.y - dragState.offsetY);
-      if (!moved) {
-        releasePointerCapture(element, dragState.pointerId);
-        dragStateRef.current = null;
-        return;
-      }
-
-      const rect = getDraggedCardRect(cursor, dragState, element);
-      updateDetachedCardPositionAction(cardId, { x: rect.left, y: rect.top });
-      await emitDetachedCardDragMove({
-        cardId,
-        screenX: cursor.x,
-        screenY: cursor.y,
-        left: rect.left,
-        top: rect.top,
-        width: rect.width,
-        height: rect.height
-      });
-    } catch {
+  const runPendingMoveLoop = async () => {
+    const loop = moveLoopRef.current;
+    if (loop.isRunning) {
+      loop.hasPendingMove = true;
       return;
     }
+
+    loop.isRunning = true;
+    loop.hasPendingMove = true;
+    while (loop.hasPendingMove) {
+      loop.hasPendingMove = false;
+      const dragState = dragStateRef.current;
+      const element = loop.element;
+      if (!dragState || !element) break;
+
+      try {
+        const cursor = await getCursorScreenPosition();
+        const activeDragState = dragStateRef.current;
+        if (!cursor || !activeDragState || activeDragState.pointerId !== dragState.pointerId) continue;
+
+        const moved = await moveCurrentWindowTo(cursor.x - activeDragState.offsetX, cursor.y - activeDragState.offsetY);
+        const latestDragState = dragStateRef.current;
+        if (!latestDragState || latestDragState.pointerId !== activeDragState.pointerId) continue;
+        if (!moved) {
+          releasePointerCapture(element, latestDragState.pointerId);
+          dragStateRef.current = null;
+          break;
+        }
+
+        const rect = getDraggedCardRect(cursor, latestDragState, element);
+        await emitDetachedCardDragMove({
+          cardId,
+          screenX: cursor.x,
+          screenY: cursor.y,
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height
+        });
+      } catch {
+        continue;
+      }
+    }
+    loop.isRunning = false;
+  };
+
+  const moveDrag = (event: React.PointerEvent<HTMLElement>) => {
+    const dragState = dragStateRef.current;
+    if (!dragState || dragState.pointerId !== event.pointerId) return;
+    moveLoopRef.current.element = event.currentTarget;
+    void runPendingMoveLoop();
   };
 
   const finishDrag = async (event: React.PointerEvent<HTMLElement>) => {
@@ -232,15 +278,14 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
               ))}
             </div>
           )}
-          <button aria-label="打开画板" type="button" onClick={() => void openBoard(card.id)}>
+          <button aria-label="打开画板" type="button" onClick={() => void openBoardFromCard()}>
             <PanelTopOpen size={16} />
           </button>
           <button
             aria-label="收回"
             type="button"
             onClick={() => {
-              markCardRecalled(card.id);
-              void Promise.resolve(openConsole()).then(() => emitDetachedCardRecall({ cardId: card.id }));
+              void recallCard().catch(() => undefined);
             }}
           >
             <ArrowLeft size={16} />

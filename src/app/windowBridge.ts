@@ -8,6 +8,7 @@ const DETACHED_CARD_DRAG_MOVE_EVENT = 'notehelper:detached-card-drag-move';
 const DETACHED_CARD_DROP_EVENT = 'notehelper:detached-card-drop';
 const DETACHED_CARD_DOCK_CONFIRM_EVENT = 'notehelper:detached-card-dock-confirm';
 const DETACHED_CARD_RECALL_EVENT = 'notehelper:detached-card-recall';
+const APP_BEFORE_EXIT_EVENT = 'notehelper:app-before-exit';
 
 export type DetachedCardDragMovePayload = {
   cardId: string;
@@ -147,6 +148,13 @@ export const startDraggingCurrentWindow = async (): Promise<void> => {
   }
 };
 
+export const confirmCurrentWindowReadyForExit = async (): Promise<boolean> => {
+  if (!hasTauri()) return false;
+
+  await invoke('confirm_current_window_ready_for_exit');
+  return true;
+};
+
 export const getCursorScreenPosition = async (): Promise<{ x: number; y: number } | null> => {
   if (!hasTauri()) return null;
 
@@ -224,4 +232,12 @@ export const onDetachedCardRecall = async (
   if (!hasTauri()) return () => undefined;
 
   return listen<DetachedCardRecallPayload>(DETACHED_CARD_RECALL_EVENT, (event) => handler(event.payload));
+};
+
+export const onAppBeforeExit = async (handler: () => void | Promise<void>): Promise<() => void> => {
+  if (!hasTauri()) return () => undefined;
+
+  return listen(APP_BEFORE_EXIT_EVENT, () => {
+    void handler();
+  });
 };

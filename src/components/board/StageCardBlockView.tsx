@@ -1,8 +1,7 @@
-import type { PointerEvent } from 'react';
+import { useState, type PointerEvent } from 'react';
 import type { ColorStatus, StageCardBlock } from '../../domain/types';
 
 const colorLabels: Array<{ colorStatus: ColorStatus; label: string }> = [
-  { colorStatus: 'default', label: '默认' },
   { colorStatus: 'active', label: '进行中' },
   { colorStatus: 'pending', label: '待处理' },
   { colorStatus: 'done', label: '完成' },
@@ -40,15 +39,17 @@ export const StageCardBlockView = ({
   onArrowStart,
   onMarkCurrent
 }: StageCardBlockViewProps) => {
-  const statusLabel = colorLabels.find((option) => option.colorStatus === stageBlock.colorStatus)?.label ?? '默认';
+  const [isStatusPickerOpen, setIsStatusPickerOpen] = useState(false);
+  const displayedColorStatus = stageBlock.colorStatus === 'default' ? 'active' : stageBlock.colorStatus;
+  const statusLabel = colorLabels.find((option) => option.colorStatus === displayedColorStatus)?.label ?? '进行中';
 
   return (
     <article
-      className={`stage-card-block status-border-${stageBlock.colorStatus} ${isCurrent ? 'is-current' : ''} ${isLinked ? 'is-linked' : ''} ${isSelected ? 'is-selected' : ''} ${isArrowTarget ? 'is-arrow-target' : ''} ${isArrowTarget && arrowRelation === 'flow' ? 'is-arrow-target-flow' : ''} ${isArrowTarget && arrowRelation === 'annotation' ? 'is-arrow-target-annotation' : ''} ${activeAnchorSide ? `is-using-${activeAnchorSide}-anchor` : ''}`}
+      className={`stage-card-block status-border-${displayedColorStatus} ${isCurrent ? 'is-current' : ''} ${isLinked ? 'is-linked' : ''} ${isSelected ? 'is-selected' : ''} ${isArrowTarget ? 'is-arrow-target' : ''} ${isArrowTarget && arrowRelation === 'flow' ? 'is-arrow-target-flow' : ''} ${isArrowTarget && arrowRelation === 'annotation' ? 'is-arrow-target-annotation' : ''} ${activeAnchorSide ? `is-using-${activeAnchorSide}-anchor` : ''}`}
       style={{ left: stageBlock.x, top: stageBlock.y }}
       onClick={() => onSelect(stageBlock.id)}
       onPointerDown={(event) => {
-        if (event.target instanceof Element && event.target.closest('button, select')) return;
+        if (event.target instanceof Element && event.target.closest('button')) return;
         if (isArrowToolActive) {
           onArrowStart(stageBlock.id, event);
           return;
@@ -57,37 +58,60 @@ export const StageCardBlockView = ({
       }}
     >
       <div className="stage-card-header">
-        <span className={`stage-card-status stage-card-status-${stageBlock.colorStatus}`}>{statusLabel}</span>
+        <div className="stage-status-control" onPointerDown={(event) => event.stopPropagation()}>
+          <button
+            type="button"
+            className={`stage-card-status stage-status-trigger stage-card-status-${displayedColorStatus}`}
+            aria-label={`更改阶段状态：${statusLabel}`}
+            aria-expanded={isStatusPickerOpen}
+            onClick={(event) => {
+              event.stopPropagation();
+              setIsStatusPickerOpen((isOpen) => !isOpen);
+            }}
+          >
+            {statusLabel}
+          </button>
+          {isStatusPickerOpen && (
+            <div className="stage-status-picker" role="group" aria-label="阶段状态">
+              {colorLabels.map((option) => (
+                <button
+                  type="button"
+                  key={option.colorStatus}
+                  className={`stage-status-option stage-card-status-${option.colorStatus} ${
+                    option.colorStatus === displayedColorStatus ? 'is-selected' : ''
+                  }`}
+                  aria-pressed={option.colorStatus === displayedColorStatus}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onUpdate(stageBlock.id, { colorStatus: option.colorStatus });
+                    setIsStatusPickerOpen(false);
+                  }}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         {isCurrent && <span className="current-badge">当前节点</span>}
       </div>
-      <label>
-        <span>阶段标题</span>
-        <input
-          aria-label="阶段标题"
-          value={stageBlock.title}
-          onChange={(event) => onUpdate(stageBlock.id, { title: event.target.value })}
-        />
-      </label>
-      <textarea
-        aria-label="阶段说明"
-        placeholder="补充说明"
-        value={stageBlock.note}
-        onChange={(event) => onUpdate(stageBlock.id, { note: event.target.value })}
+      <input
+        className="stage-card-title-input"
+        aria-label="阶段标题"
+        placeholder="新阶段"
+        value={stageBlock.title}
+        onChange={(event) => onUpdate(stageBlock.id, { title: event.target.value })}
       />
       <div className="stage-card-footer">
-        <select
-          aria-label="阶段状态"
-          value={stageBlock.colorStatus}
-          onChange={(event) => onUpdate(stageBlock.id, { colorStatus: event.target.value as ColorStatus })}
+        <button
+          type="button"
+          aria-label="标记当前阶段"
+          onClick={(event) => {
+            event.stopPropagation();
+            onMarkCurrent(stageBlock.id);
+          }}
         >
-          {colorLabels.map((option) => (
-            <option key={option.colorStatus} value={option.colorStatus}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-        <button type="button" aria-label="标记当前阶段" disabled={!stageBlock.title.trim()} onClick={() => onMarkCurrent(stageBlock.id)}>
-          标记当前
+          设为当前阶段
         </button>
       </div>
       <span className="arrow-anchor-dot" aria-hidden="true" />

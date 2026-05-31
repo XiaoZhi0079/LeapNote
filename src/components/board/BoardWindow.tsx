@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { SquarePlus, StickyNote } from 'lucide-react';
 import { createId } from '../../domain/ids';
 import {
   getBoardSceneForCard,
@@ -17,7 +18,9 @@ import {
   splitStrokeAtPoint
 } from './boardGeometry';
 import {
+  limitSceneHistory,
   readScene,
+  withoutSceneHistory,
   type ArrowEndpoint,
   type BoardTool,
   type FreeformScene,
@@ -25,25 +28,34 @@ import {
   type SceneArrowEndpointRef,
   type SceneHistoryItem,
   type SceneNote,
+  type SceneNoteTextFormat,
   type ScenePoint,
   type SceneStroke
 } from './boardScene';
 import { BoardToolbar } from './BoardToolbar';
 import { FreeformNote } from './FreeformNote';
 import { StageCardBlockView } from './StageCardBlockView';
-import { stageBlockHeight, stageBlockWidth } from './boardElementMetrics';
+import { freeformNoteHeight, freeformNoteWidth, stageBlockHeight, stageBlockWidth } from './boardElementMetrics';
 
 const virtualCanvasMin = -100000;
 const virtualCanvasSize = 200000;
 const gridBaseSize = 28;
-const connectorColor = '#38bdf8';
-const connectorWidth = 2;
+const connectorColor = '#7aa7b2';
+const flowConnectorColor = '#5e9ab0';
+const annotationConnectorColor = '#b5a879';
+const connectorWidth = 1.6;
 const connectorGap = 10;
-const connectorAnchorRadius = 4;
+const connectorAnchorRadius = 3.5;
+const minimapMinWorldWidth = 900;
+const minimapMinWorldHeight = 520;
+const stagePlacementGap = 36;
+const stagePlacementStepX = stageBlockWidth + stagePlacementGap;
+const stagePlacementStepY = stageBlockHeight + 28;
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 type BoardElementSelection = { kind: 'arrow' | 'stage' | 'note'; id: string };
 type ArrowPreviewRelation = 'free' | 'flow' | 'annotation';
+type SceneBounds = { minX: number; minY: number; maxX: number; maxY: number; width: number; height: number };
 
 const isInteractiveTarget = (target: EventTarget | null) =>
   target instanceof Element &&
@@ -137,9 +149,111 @@ const getAutomaticArrowPathPoints = (arrow: SceneArrow, start: ScenePoint, end: 
   return Array.from({ length: 13 }, (_, index) => getCubicBezierPoint(start, controlPoints.first, controlPoints.second, end, index / 12));
 };
 
+const getArrowRelationClassName = (arrow: SceneArrow) => {
+  if (arrow.tracked) return 'is-flow';
+  if (
+    (arrow.sourceRef?.kind === 'stage' && arrow.targetRef?.kind === 'note') ||
+    (arrow.sourceRef?.kind === 'note' && arrow.targetRef?.kind === 'stage')
+  ) {
+    return 'is-annotation';
+  }
+  return 'is-free';
+};
+
+const getArrowStrokeColor = (arrow: SceneArrow) => {
+  if (arrow.tracked) return flowConnectorColor;
+  if (getArrowRelationClassName(arrow) === 'is-annotation') return annotationConnectorColor;
+  return connectorColor;
+};
+
+const splitTrackedStagePath = (trackedStagePath: string) =>
+  trackedStagePath
+    .split('/')
+    .map((path) => path.trim())
+    .filter(Boolean)
+    .map((path) =>
+      path
+        .split('→')
+        .map((stage) => stage.trim())
+        .filter(Boolean)
+    );
+
+const getBoundsFromPoints = (points: ScenePoint[]): SceneBounds | null => {
+  if (points.length === 0) return null;
+  const xs = points.map((point) => point[0]);
+  const ys = points.map((point) => point[1]);
+  const minX = Math.min(...xs);
+  const minY = Math.min(...ys);
+  const maxX = Math.max(...xs);
+  const maxY = Math.max(...ys);
+  return {
+    minX,
+    minY,
+    maxX,
+    maxY,
+    width: Math.max(1, maxX - minX),
+    height: Math.max(1, maxY - minY)
+  };
+};
+
+const getBoardContentBounds = (
+  stageBlocks: Array<{ x: number; y: number }>,
+  notes: SceneNote[],
+  arrows: SceneArrow[],
+  strokes: SceneStroke[]
+): SceneBounds | null => {
+  const points: ScenePoint[] = [];
+  stageBlocks.forEach((stageBlock) => {
+    points.push([stageBlock.x, stageBlock.y], [stageBlock.x + stageBlockWidth, stageBlock.y + stageBlockHeight]);
+  });
+  notes.forEach((note) => {
+    points.push([note.x, note.y], [note.x + freeformNoteWidth, note.y + freeformNoteHeight]);
+  });
+  arrows.forEach((arrow) => {
+    points.push(arrow.start, arrow.end);
+  });
+  strokes.forEach((stroke) => {
+    points.push(...stroke.points);
+  });
+  return getBoundsFromPoints(points);
+};
+
+const expandMinimapBounds = (bounds: SceneBounds): SceneBounds => {
+  const width = Math.max(bounds.width, minimapMinWorldWidth);
+  const height = Math.max(bounds.height, minimapMinWorldHeight);
+  const centerX = bounds.minX + bounds.width / 2;
+  const centerY = bounds.minY + bounds.height / 2;
+  const minX = Math.round(centerX - width / 2);
+  const minY = Math.round(centerY - height / 2);
+  return {
+    minX,
+    minY,
+    maxX: minX + width,
+    maxY: minY + height,
+    width,
+    height
+  };
+};
+
+const getWorldPointFromMinimapEvent = (event: React.PointerEvent<HTMLElement>, bounds: SceneBounds): ScenePoint | null => {
+  const previewRect = event.currentTarget.getBoundingClientRect();
+  if (previewRect.width <= 0 || previewRect.height <= 0) return null;
+  const scale = Math.min(previewRect.width / bounds.width, previewRect.height / bounds.height);
+  if (!Number.isFinite(scale) || scale <= 0) return null;
+  const renderedWidth = bounds.width * scale;
+  const renderedHeight = bounds.height * scale;
+  const offsetX = (previewRect.width - renderedWidth) / 2;
+  const offsetY = (previewRect.height - renderedHeight) / 2;
+  return [
+    bounds.minX + clamp(event.clientX - previewRect.left - offsetX, 0, renderedWidth) / scale,
+    bounds.minY + clamp(event.clientY - previewRect.top - offsetY, 0, renderedHeight) / scale
+  ];
+};
+
 export const BoardWindow = ({ cardId }: { cardId: string }) => {
   const {
     state,
+    flushStateAction,
     createStageCardBlockAction,
     updateStageCardBlockAction,
     deleteStageCardBlockAction,
@@ -175,15 +289,21 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
   const noteDragRef = useRef<{ noteId: string; offset: ScenePoint; lastPosition: ScenePoint } | null>(null);
   const panDragRef = useRef<{ startClient: ScenePoint; startPan: ScenePoint; lastPan: ScenePoint } | null>(null);
   const arrowEndpointDragRef = useRef<{ arrowId: string; endpoint: ArrowEndpoint; lastArrow: SceneArrow } | null>(null);
+  const canvasRef = useRef<HTMLElement | null>(null);
   const strokeLayerRef = useRef<SVGSVGElement | null>(null);
 
-  if (!card) return <WindowShell title="画板">未找到卡片</WindowShell>;
+  const boardTitle = card?.title ?? '画板';
+  const currentStageBlockId = card?.currentStageBlockId ?? null;
 
   const rerenderDraft = () => setDraftVersion((version) => version + 1);
 
   const saveScene = (nextScene: FreeformScene) => {
-    latestSceneRef.current = nextScene;
-    saveBoardSceneAction(cardId, nextScene);
+    const persistedScene = {
+      ...nextScene,
+      history: limitSceneHistory(nextScene.history)
+    };
+    latestSceneRef.current = persistedScene;
+    saveBoardSceneAction(cardId, persistedScene);
   };
 
   const appendHistory = (
@@ -214,9 +334,62 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
       : scene.arrows
   };
 
+  const getViewportCenterStagePosition = (): ScenePoint => {
+    const surfaceRect = canvasRef.current?.getBoundingClientRect();
+    if (!surfaceRect || surfaceRect.width <= 0 || surfaceRect.height <= 0) return [160, 160];
+    return [
+      Math.round((surfaceRect.width / 2 - pan[0]) / zoom - stageBlockWidth / 2),
+      Math.round((surfaceRect.height / 2 - pan[1]) / zoom - stageBlockHeight / 2)
+    ];
+  };
+
+  const getStagePlacementAnchor = () => {
+    if (selectedElement?.kind === 'stage') {
+      const selectedStage = stageBlocks.find((stageBlock) => stageBlock.id === selectedElement.id);
+      if (selectedStage) return selectedStage;
+    }
+    if (currentStageBlockId) {
+      const currentStage = stageBlocks.find((stageBlock) => stageBlock.id === currentStageBlockId);
+      if (currentStage) return currentStage;
+    }
+    return stageBlocks.at(-1) ?? null;
+  };
+
+  const stagePositionOverlaps = (position: ScenePoint) =>
+    stageBlocks.some(
+      (stageBlock) =>
+        position[0] < stageBlock.x + stageBlockWidth &&
+        position[0] + stageBlockWidth > stageBlock.x &&
+        position[1] < stageBlock.y + stageBlockHeight &&
+        position[1] + stageBlockHeight > stageBlock.y
+    );
+
+  const findAvailableStagePosition = (start: ScenePoint): ScenePoint => {
+    const startX = Math.round(start[0]);
+    const startY = Math.round(start[1]);
+    for (let column = 0; column < 24; column += 1) {
+      const candidate: ScenePoint = [startX + column * stagePlacementStepX, startY];
+      if (!stagePositionOverlaps(candidate)) return candidate;
+    }
+    for (let row = 1; row <= 8; row += 1) {
+      for (let column = 0; column < 8; column += 1) {
+        const candidate: ScenePoint = [startX + column * stagePlacementStepX, startY + row * stagePlacementStepY];
+        if (!stagePositionOverlaps(candidate)) return candidate;
+      }
+    }
+    return [startX + stageBlocks.length * stagePlacementGap, startY + stageBlocks.length * stagePlacementGap];
+  };
+
+  const getNextStageBlockPosition = (): ScenePoint => {
+    const anchor = getStagePlacementAnchor();
+    if (anchor) return findAvailableStagePosition([anchor.x + stagePlacementStepX, anchor.y]);
+    return findAvailableStagePosition(getViewportCenterStagePosition());
+  };
+
   const addStageBlock = () => {
-    createStageCardBlockAction(cardId, '', 160 + stageBlocks.length * 260, 160 + stageBlocks.length * 50);
-    saveScene(latestSceneRef.current);
+    const [x, y] = getNextStageBlockPosition();
+    const stageBlockId = createStageCardBlockAction(cardId, '', x, y);
+    saveScene(appendHistory(latestSceneRef.current, { kind: 'stage', id: stageBlockId }));
   };
 
   const addNote = () => {
@@ -240,7 +413,48 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
   const updateNote = (noteId: string, text: string) => {
     saveScene({
       ...latestSceneRef.current,
-      notes: latestSceneRef.current.notes.map((note) => (note.id === noteId ? { ...note, text } : note))
+      notes: latestSceneRef.current.notes.map((note) =>
+        note.id === noteId
+          ? {
+              ...note,
+              text,
+              formats: note.formats
+                ?.map((format) => ({ ...format, end: Math.min(format.end, text.length) }))
+                .filter((format) => format.end > format.start)
+            }
+          : note
+      )
+    });
+  };
+
+  const updateNoteFormat = (
+    noteId: string,
+    selection: { start: number; end: number },
+    format: Partial<Omit<SceneNoteTextFormat, 'start' | 'end'>>
+  ) => {
+    saveScene({
+      ...latestSceneRef.current,
+      notes: latestSceneRef.current.notes.map((note) => {
+        if (note.id !== noteId || selection.end <= selection.start) return note;
+        const existingFormats = note.formats ?? [];
+        const matchingFormat = existingFormats.find(
+          (item) => item.start === selection.start && item.end === selection.end
+        );
+        const nextFormat: SceneNoteTextFormat = {
+          start: selection.start,
+          end: selection.end,
+          ...(matchingFormat ?? {}),
+          ...format
+        };
+        return {
+          ...note,
+          formats: matchingFormat
+            ? existingFormats.map((item) =>
+                item.start === selection.start && item.end === selection.end ? nextFormat : item
+              )
+            : [...existingFormats, nextFormat]
+        };
+      })
     });
   };
 
@@ -258,9 +472,9 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
       {
         kind: 'delete',
         id: deletedElementId,
-        previousScene: latestSceneRef.current,
+        previousScene: withoutSceneHistory(latestSceneRef.current),
         previousStageBlocks: stageBlocks,
-        previousCurrentStageBlockId: card.currentStageBlockId ?? null
+        previousCurrentStageBlockId: currentStageBlockId
       }
     ]
   });
@@ -317,10 +531,6 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     saveScene({ ...latestSceneRef.current, zoom: normalizedZoom });
   };
 
-  const resetView = () => {
-    saveScene({ ...latestSceneRef.current, pan: [0, 0], zoom: 1 });
-  };
-
   const getPointerPoint = (event: React.PointerEvent): ScenePoint => {
     const surfaceRect = event.currentTarget.getBoundingClientRect();
     return [
@@ -364,7 +574,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
       strokes: nextStrokes,
       arrows: nextArrows,
       history: latestSceneRef.current.history.filter((item) => {
-        if (item.kind === 'note' || item.kind === 'text') return true;
+        if (item.kind === 'note' || item.kind === 'text' || item.kind === 'stage') return true;
         if (item.kind === 'stroke') return nextStrokes.some((stroke) => stroke.id === item.id);
         return nextArrows.some((arrow) => arrow.id === item.id);
       })
@@ -375,12 +585,25 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     const lastItem = latestSceneRef.current.history.at(-1);
     if (!lastItem) return;
     if (lastItem.kind === 'delete') {
+      const restoredScene = {
+        ...lastItem.previousScene,
+        history: latestSceneRef.current.history.slice(0, -1)
+      };
       restoreBoardSnapshotAction(cardId, {
         stageBlocks: lastItem.previousStageBlocks,
         currentStageBlockId: lastItem.previousCurrentStageBlockId,
-        sceneJson: lastItem.previousScene
+        sceneJson: restoredScene
       });
-      latestSceneRef.current = lastItem.previousScene;
+      latestSceneRef.current = restoredScene;
+      setSelectedElement(null);
+      return;
+    }
+    if (lastItem.kind === 'stage') {
+      deleteStageCardBlockAction(lastItem.id);
+      saveScene({
+        ...latestSceneRef.current,
+        history: latestSceneRef.current.history.slice(0, -1)
+      });
       setSelectedElement(null);
       return;
     }
@@ -845,10 +1068,42 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
   const renderedArrows = (draftArrowRef.current ? [...renderedScene.arrows, draftArrowRef.current] : renderedScene.arrows)
     .map((arrow) => normalizeArrowSemantics(renderedStageBlocks, renderedScene.notes, withLegacyStageRelationshipRefs(arrow)))
     .map(renderArrow);
+  const boardContentBounds = getBoardContentBounds(renderedStageBlocks, renderedScene.notes, renderedArrows, renderedStrokes) ?? {
+    minX: 0,
+    minY: 0,
+    maxX: stageBlockWidth,
+    maxY: stageBlockHeight,
+    width: stageBlockWidth,
+    height: stageBlockHeight
+  };
+  const minimapBounds = expandMinimapBounds(boardContentBounds);
   const getArrowConnectorEndpoints = (arrow: SceneArrow) => getBufferedConnectorEndpoints(arrow.start, arrow.end);
   const getArrowPath = (arrow: SceneArrow) => {
     const endpoints = getArrowConnectorEndpoints(arrow);
     return getAutomaticArrowPath(arrow, endpoints.start, endpoints.end);
+  };
+  const recenterBoardAtWorldPoint = (worldPoint: ScenePoint) => {
+    const surfaceRect = canvasRef.current?.getBoundingClientRect();
+    if (!surfaceRect || surfaceRect.width <= 0 || surfaceRect.height <= 0) return;
+    const nextPan: ScenePoint = [
+      Math.round(surfaceRect.width / 2 - worldPoint[0] * latestSceneRef.current.zoom),
+      Math.round(surfaceRect.height / 2 - worldPoint[1] * latestSceneRef.current.zoom)
+    ];
+    saveScene({ ...latestSceneRef.current, pan: nextPan });
+  };
+  const handleMinimapPointerDown = (event: React.PointerEvent<HTMLElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const worldPoint = getWorldPointFromMinimapEvent(event, minimapBounds);
+    if (worldPoint) recenterBoardAtWorldPoint(worldPoint);
+  };
+  const handleMinimapKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    recenterBoardAtWorldPoint([
+      minimapBounds.minX + minimapBounds.width / 2,
+      minimapBounds.minY + minimapBounds.height / 2
+    ]);
   };
   const activeArrowAnchorSideFor = (kind: 'stage' | 'note', id: string): SceneArrowEndpointRef['side'] | null => {
     const activeArrow = arrowEndpointDragPreview ?? draftArrowRef.current;
@@ -869,40 +1124,61 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     width: virtualCanvasSize,
     height: virtualCanvasSize
   };
+  const trackedPathBranches = splitTrackedStagePath(trackedStagePath);
 
   return (
-    <WindowShell title={`画板 — ${card.title}`} className="board-window">
+    <WindowShell title="" className="board-window" onBeforeClose={flushStateAction}>
       <main className="board-body freeform-board-body">
         <BoardToolbar
           activeTool={activeTool}
+          title={boardTitle}
           sceneHistory={scene.history}
           penColor={penColor}
           penWidth={penWidth}
-          zoom={zoom}
           hasSelection={Boolean(selectedElement)}
           onToolChange={setActiveTool}
           onUndo={undoScene}
           onDeleteSelection={() => deleteBoardElement()}
           onPenColorChange={setPenColor}
           onPenWidthChange={setPenWidth}
-          onAddNote={addNote}
-          onAddStage={addStageBlock}
-          onZoomChange={updateZoom}
-          onResetView={resetView}
         />
         <section
           className={`freeform-canvas tool-${activeTool}`}
+          ref={canvasRef}
           aria-label="自由白板画布"
           style={canvasStyle}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
           onWheel={handleWheel}
         >
-          <div className="board-card-anchor">
-            <strong>{card.goal}</strong>
-            <span>当前阶段：{currentStage}</span>
-            {trackedStagePath && <span>追踪链路：{trackedStagePath}</span>}
+          <div className="board-side-toolbar" aria-label="画布工具">
+            <button type="button" aria-label="新增便签" title="新增便签" onClick={addNote}>
+              <StickyNote size={18} />
+            </button>
+            <button type="button" aria-label="新增阶段" title="新增阶段" onClick={addStageBlock}>
+              <SquarePlus size={18} />
+            </button>
+          </div>
+          <div className="board-summary-card">
+            <div className="summary-meta">
+              <span>当前阶段：{currentStage}</span>
+            </div>
+            {trackedPathBranches.length > 0 && (
+              <div className="summary-path-breadcrumb" aria-label="阶段路径">
+                {trackedPathBranches.map((branch, branchIndex) => (
+                  <span className="summary-path-branch" key={`${branch.join('-')}-${branchIndex}`}>
+                    {branch.map((stage, stageIndex) => (
+                      <span className="summary-path-item" key={`${stage}-${stageIndex}`}>
+                        <span>{stage}</span>
+                        {stageIndex < branch.length - 1 && <i aria-hidden="true">→</i>}
+                      </span>
+                    ))}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
           <div className="freeform-world" style={{ transform: `translate(${pan[0]}px, ${pan[1]}px) scale(${zoom})` }}>
             <svg
@@ -925,7 +1201,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
               {renderedArrows.map((arrow) => (
                 <g
                   key={arrow.id}
-                  className={`freeform-arrow ${selectedElement?.kind === 'arrow' && selectedElement.id === arrow.id ? 'is-selected' : ''}`}
+                  className={`freeform-arrow ${getArrowRelationClassName(arrow)} ${selectedElement?.kind === 'arrow' && selectedElement.id === arrow.id ? 'is-selected' : ''}`}
                 >
                   <path
                     aria-label="选择箭头"
@@ -946,9 +1222,10 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
                   <path
                     d={getArrowPath(arrow)}
                     fill="none"
-                    stroke={connectorColor}
+                    stroke={getArrowStrokeColor(arrow)}
                     strokeLinecap="round"
                     strokeLinejoin="round"
+                    strokeDasharray={getArrowRelationClassName(arrow) === 'is-annotation' ? '7 8' : undefined}
                     strokeWidth={connectorWidth}
                   />
                   <circle
@@ -964,7 +1241,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
                     className="freeform-arrow-anchor"
                     cx={getArrowConnectorEndpoints(arrow).start[0]}
                     cy={getArrowConnectorEndpoints(arrow).start[1]}
-                    fill={connectorColor}
+                    fill={getArrowStrokeColor(arrow)}
                     pointerEvents={activeTool === 'select' ? 'auto' : 'none'}
                     r={connectorAnchorRadius}
                     onPointerDown={(event) => beginArrowEndpointDrag(event, arrow, 'start')}
@@ -982,7 +1259,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
                     className="freeform-arrow-anchor"
                     cx={getArrowConnectorEndpoints(arrow).end[0]}
                     cy={getArrowConnectorEndpoints(arrow).end[1]}
-                    fill={connectorColor}
+                    fill={getArrowStrokeColor(arrow)}
                     pointerEvents={activeTool === 'select' ? 'auto' : 'none'}
                     r={connectorAnchorRadius}
                     onPointerDown={(event) => beginArrowEndpointDrag(event, arrow, 'end')}
@@ -1001,6 +1278,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
                 activeAnchorSide={activeArrowAnchorSideFor('note', note.id)}
                 onSelect={(noteId) => setSelectedElement({ kind: 'note', id: noteId })}
                 onChange={updateNote}
+                onFormat={updateNoteFormat}
                 onDragStart={(noteId, event) => beginNoteDrag(event, noteId)}
                 onArrowStart={(noteId, event) => beginArrowFromElement(event, { kind: 'note', id: noteId, side: 'right' })}
               />
@@ -1009,7 +1287,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
               <StageCardBlockView
                 key={stageBlock.id}
                 stageBlock={stageBlock}
-                isCurrent={card.currentStageBlockId === stageBlock.id}
+                isCurrent={currentStageBlockId === stageBlock.id}
                 isArrowToolActive={activeTool === 'arrow'}
                 isLinked={linkedStageBlockIds.has(stageBlock.id)}
                 isArrowTarget={activeArrowTarget?.kind === 'stage' && activeArrowTarget.id === stageBlock.id}
@@ -1023,6 +1301,71 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
                 onMarkCurrent={(stageBlockId) => markCurrentStageBlockAction(cardId, stageBlockId)}
               />
             ))}
+          </div>
+          <div className="board-minimap" aria-label="MiniMap">
+            <div className="minimap-header">
+              <span>MiniMap</span>
+              <em>{Math.round(zoom * 100)}%</em>
+            </div>
+            <div
+              className="minimap-preview"
+              role="button"
+              tabIndex={0}
+              aria-label="点击小地图定位画布"
+              onPointerDown={handleMinimapPointerDown}
+              onKeyDown={handleMinimapKeyDown}
+            >
+              <svg
+                className="minimap-svg"
+                aria-hidden="true"
+                preserveAspectRatio="xMidYMid meet"
+                viewBox={`${minimapBounds.minX} ${minimapBounds.minY} ${minimapBounds.width} ${minimapBounds.height}`}
+              >
+                {renderedStrokes.map((stroke) => (
+                  <polyline
+                    key={stroke.id}
+                    className="minimap-stroke"
+                    fill="none"
+                    points={stroke.points.map((point) => point.join(',')).join(' ')}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))}
+                {renderedArrows.map((arrow) => (
+                  <path
+                    key={arrow.id}
+                    className={`minimap-arrow ${getArrowRelationClassName(arrow)}`}
+                    d={getArrowPath(arrow)}
+                    fill="none"
+                    strokeDasharray={getArrowRelationClassName(arrow) === 'is-annotation' ? '3 3' : undefined}
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))}
+                {renderedScene.notes.map((note) => (
+                  <rect
+                    key={note.id}
+                    className="minimap-note"
+                    x={note.x}
+                    y={note.y}
+                    width={freeformNoteWidth}
+                    height={freeformNoteHeight}
+                    rx="6"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))}
+                {renderedStageBlocks.map((stageBlock) => (
+                  <rect
+                    key={stageBlock.id}
+                    className={`minimap-stage ${currentStageBlockId === stageBlock.id ? 'is-current' : ''}`}
+                    x={stageBlock.x}
+                    y={stageBlock.y}
+                    width={stageBlockWidth}
+                    height={stageBlockHeight}
+                    rx="7"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ))}
+              </svg>
+            </div>
           </div>
         </section>
       </main>

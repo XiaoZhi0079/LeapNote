@@ -30,7 +30,8 @@ pub fn run() {
             commands::set_current_window_always_on_top,
             commands::close_current_window,
             commands::minimize_current_window,
-            commands::start_dragging_current_window
+            commands::start_dragging_current_window,
+            commands::confirm_current_window_ready_for_exit
         ])
         .build(tauri::generate_context!())
         .expect("error while building Leapnote");

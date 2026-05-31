@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, test, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { WindowShell } from './WindowShell';
 
 const mocks = vi.hoisted(() => ({
@@ -15,6 +15,10 @@ vi.mock('../../app/windowBridge', () => ({
 }));
 
 describe('WindowShell', () => {
+  beforeEach(() => {
+    Object.values(mocks).forEach((mock) => mock.mockClear());
+  });
+
   test('starts native window dragging from the title bar', () => {
     render(
       <WindowShell title="NoteHelper">
@@ -35,5 +39,45 @@ describe('WindowShell', () => {
     );
 
     expect(document.querySelector('.dot-green')).not.toBeInTheDocument();
+  });
+
+  test('waits for before-close work before closing the native window', async () => {
+    let finishBeforeClose: (() => void) | undefined;
+    const onBeforeClose = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finishBeforeClose = resolve;
+        })
+    );
+    render(
+      <WindowShell title="NoteHelper" onBeforeClose={onBeforeClose}>
+        <main />
+      </WindowShell>
+    );
+
+    fireEvent.click(screen.getByLabelText('关闭窗口'));
+
+    expect(onBeforeClose).toHaveBeenCalledTimes(1);
+    expect(mocks.closeCurrentWindow).not.toHaveBeenCalled();
+
+    finishBeforeClose?.();
+
+    await waitFor(() => expect(mocks.closeCurrentWindow).toHaveBeenCalledTimes(1));
+  });
+
+  test('does not close the native window when before-close work fails', async () => {
+    const onBeforeClose = vi.fn(async () => {
+      throw new Error('save failed');
+    });
+    render(
+      <WindowShell title="NoteHelper" onBeforeClose={onBeforeClose}>
+        <main />
+      </WindowShell>
+    );
+
+    fireEvent.click(screen.getByLabelText('关闭窗口'));
+
+    await waitFor(() => expect(onBeforeClose).toHaveBeenCalledTimes(1));
+    expect(mocks.closeCurrentWindow).not.toHaveBeenCalled();
   });
 });

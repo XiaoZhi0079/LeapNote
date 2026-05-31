@@ -37,10 +37,10 @@ describe('rounded Tauri window surface', () => {
       transparent: true,
       shadow: false
     });
-    expect(nativeWindows).toContain('{ 800.0 }');
+    expect(nativeWindows).toMatch(/kind == "board"\s*\{\s*800\.0\s*\}/);
     expect(nativeWindows).toContain('DETACHED_CARD_WIDTH: f64 = 292.0');
     expect(nativeWindows).toContain('DETACHED_CARD_HEIGHT: f64 = 54.0');
-    expect(nativeWindows).toContain('{ 600.0 }');
+    expect(nativeWindows).toMatch(/kind == "board"\s*\{\s*600\.0\s*\}/);
     expect(nativeWindows).toContain('set_size');
     expect(nativeWindows).toContain('set_resizable(false)');
     expect(nativeWindows).toContain('.decorations(false)');
@@ -82,18 +82,20 @@ describe('rounded Tauri window surface', () => {
     expect(capabilities.windows).toContain('detached-card-*');
     expect(readCssBlock(consoleCss, '.console-card')).toContain('height: 54px');
     expect(readCssBlock(detachedCardCss, '.detached-card-stage')).toContain('background: transparent');
-    expect(readCssBlock(detachedCardCss, '.detached-card-stage')).toContain('width: 292px');
-    expect(readCssBlock(detachedCardCss, '.detached-card-stage')).toContain('max-height: 54px');
-    expect(readCssBlock(detachedCardCss, '.detached-card')).toContain('width: 292px');
-    expect(readCssBlock(detachedCardCss, '.detached-card')).toContain('height: 54px');
-    expect(readCssBlock(detachedCardCss, '.detached-card')).toContain('max-width: 292px');
-    expect(readCssBlock(detachedCardCss, '.detached-card')).toContain('min-height: 54px');
+    expect(readCssBlock(detachedCardCss, '.detached-card-stage')).toContain('inset: 0');
+    expect(readCssBlock(detachedCardCss, '.detached-card-stage')).toContain('border-radius: 12px');
+    expect(readCssBlock(detachedCardCss, '.detached-card')).toContain('width: 100%');
+    expect(readCssBlock(detachedCardCss, '.detached-card')).toContain('height: 100%');
+    expect(readCssBlock(detachedCardCss, '.detached-card')).toContain('border-radius: 12px');
+    expect(readCssBlock(detachedCardCss, '.detached-card')).toContain('box-shadow:');
+    expect(readCssBlock(detachedCardCss, '.detached-card')).toContain('inset 0 0 0 1px');
     expect(readCssBlock(detachedCardCss, '.detached-card .console-card-actions')).toContain('opacity: 1');
     expect(detachedCardCss).not.toContain('.pin-button');
-    expect(boardCss).toContain('grid-template-rows: 46px 1fr');
-    expect(boardCss).toContain('width: 30px');
-    expect(boardCss).toContain('min-width: 120px');
+    expect(detachedCardCss).not.toContain('0 18px 34px');
+    expect(boardCss).toContain('grid-template-rows: 52px 1fr');
+    expect(boardCss).toContain('width: 31px');
     expect(baseCss).not.toContain('calc(100vw -');
     expect(baseCss).not.toContain('box-shadow: 0 24px');
+    expect(nativeWindows).toContain('DWMWA_COLOR_NONE');
   });
 });

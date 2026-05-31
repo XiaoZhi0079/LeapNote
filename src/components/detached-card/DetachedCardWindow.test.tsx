@@ -14,8 +14,10 @@ const mocks = vi.hoisted(() => ({
   markCardRecalled: vi.fn(),
   moveCurrentWindowTo: vi.fn(),
   onDetachedCardDockConfirm: vi.fn(),
+  onAppBeforeExit: vi.fn(),
   openBoard: vi.fn(),
   openConsole: vi.fn(),
+  confirmCurrentWindowReadyForExit: vi.fn(),
   setAlwaysOnTop: vi.fn()
 }));
 
@@ -29,8 +31,10 @@ vi.mock('../../app/windowBridge', () => ({
   markCardRecalled: mocks.markCardRecalled,
   moveCurrentWindowTo: mocks.moveCurrentWindowTo,
   onDetachedCardDockConfirm: mocks.onDetachedCardDockConfirm,
+  onAppBeforeExit: mocks.onAppBeforeExit,
   openBoard: mocks.openBoard,
   openConsole: mocks.openConsole,
+  confirmCurrentWindowReadyForExit: mocks.confirmCurrentWindowReadyForExit,
   setAlwaysOnTop: mocks.setAlwaysOnTop
 }));
 
@@ -98,6 +102,7 @@ const dispatchPointerEvent = (target: Element, type: string, options: { button?:
 describe('DetachedCardWindow', () => {
   beforeEach(() => {
     mocks.onDetachedCardDockConfirm.mockResolvedValue(vi.fn());
+    mocks.onAppBeforeExit.mockResolvedValue(vi.fn());
   });
 
   afterEach(() => {
@@ -145,6 +150,13 @@ describe('DetachedCardWindow', () => {
     await waitFor(() => expect(mocks.getCurrentWindowOuterPosition).toHaveBeenCalledTimes(1));
     dispatchPointerEvent(card, 'pointermove', { pointerId: 7 });
     await waitFor(() => expect(mocks.moveCurrentWindowTo).toHaveBeenCalledWith(130, 240));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(JSON.parse(localStorage.getItem('notehelper.state') ?? '{}').cards[0]).not.toHaveProperty(
+      'detachedPosition'
+    );
     dispatchPointerEvent(card, 'pointerup', { pointerId: 7 });
 
     expect(Element.prototype.setPointerCapture).toHaveBeenCalledWith(7);
@@ -221,7 +233,47 @@ describe('DetachedCardWindow', () => {
     expect(mocks.emitDetachedCardDrop).not.toHaveBeenCalled();
   });
 
-  test('dock confirm for the matching card closes the current window', async () => {
+  test('coalesces rapid native window moves while one move is in flight', async () => {
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    let finishFirstMove: (() => void) | undefined;
+    mocks.getCursorScreenPosition
+      .mockResolvedValueOnce({ x: 110, y: 210 })
+      .mockResolvedValueOnce({ x: 140, y: 250 })
+      .mockResolvedValueOnce({ x: 170, y: 280 });
+    mocks.getCurrentWindowOuterPosition.mockResolvedValue({ x: 100, y: 200 });
+    mocks.moveCurrentWindowTo.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finishFirstMove = () => resolve(true);
+        })
+    );
+    mocks.moveCurrentWindowTo.mockResolvedValue(true);
+    const card = await renderDetachedCard();
+
+    dispatchPointerEvent(card, 'pointerdown', { button: 0, pointerId: 11 });
+    await waitFor(() => expect(mocks.getCurrentWindowOuterPosition).toHaveBeenCalledTimes(1));
+    dispatchPointerEvent(card, 'pointermove', { pointerId: 11 });
+    await waitFor(() => expect(mocks.moveCurrentWindowTo).toHaveBeenCalledTimes(1));
+    dispatchPointerEvent(card, 'pointermove', { pointerId: 11 });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mocks.moveCurrentWindowTo).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      finishFirstMove?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(mocks.moveCurrentWindowTo).toHaveBeenCalledTimes(2));
+    expect(mocks.moveCurrentWindowTo).toHaveBeenLastCalledWith(160, 270);
+  });
+
+  test('dock confirm waits for state flush before closing the current window', async () => {
     let dockConfirmHandler: ((payload: { cardId: string }) => void) | undefined;
     mocks.onDetachedCardDockConfirm.mockImplementation(async (handler) => {
       dockConfirmHandler = handler;
@@ -230,18 +282,18 @@ describe('DetachedCardWindow', () => {
     await renderDetachedCard();
     await waitFor(() => expect(mocks.onDetachedCardDockConfirm).toHaveBeenCalled());
 
-    await act(async () => {
-      dockConfirmHandler?.({ cardId: 'card_1' });
-    });
+    dockConfirmHandler?.({ cardId: 'card_1' });
 
-    expect(mocks.closeCurrentWindow).toHaveBeenCalledTimes(1);
+    expect(mocks.closeCurrentWindow).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.closeCurrentWindow).toHaveBeenCalledTimes(1));
   });
 
-  test('recall button asks the console to dock the card before closing', async () => {
+  test('recall waits for state flush before asking the console to dock the card', async () => {
     await renderDetachedCard();
 
     fireEvent.click(screen.getByRole('button', { name: '收回' }));
 
+    expect(mocks.openConsole).not.toHaveBeenCalled();
     await waitFor(() => expect(mocks.emitDetachedCardRecall).toHaveBeenCalledWith({ cardId: 'card_1' }));
     expect(mocks.markCardRecalled).toHaveBeenCalledWith('card_1');
     expect(mocks.openConsole).toHaveBeenCalledTimes(1);

@@ -1,4 +1,4 @@
-use crate::windows;
+use crate::{tray, windows};
 
 #[tauri::command]
 pub async fn open_card_window(app: tauri::AppHandle, card_id: String) -> Result<(), String> {
@@ -101,4 +101,13 @@ pub async fn minimize_current_window(window: tauri::WebviewWindow) -> Result<(),
 #[tauri::command]
 pub async fn start_dragging_current_window(window: tauri::WebviewWindow) -> Result<(), String> {
     window.start_dragging().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn confirm_current_window_ready_for_exit(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> Result<(), String> {
+    tray::confirm_window_ready_for_exit(&app, window.label());
+    Ok(())
 }

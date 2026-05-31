@@ -188,8 +188,8 @@ pub fn set_always_on_top(app: &AppHandle, label: &str, enabled: bool) -> Result<
 #[cfg(target_os = "windows")]
 fn apply_native_rounding(window: &WebviewWindow) {
     use windows::Win32::Graphics::Dwm::{
-        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
-        DWM_WINDOW_CORNER_PREFERENCE,
+        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+        DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DWM_WINDOW_CORNER_PREFERENCE,
     };
 
     let Ok(hwnd) = window.hwnd() else {
@@ -197,7 +197,7 @@ fn apply_native_rounding(window: &WebviewWindow) {
     };
 
     let preference: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND;
-    let border_color: u32 = 0x00f3f4ee;
+    let border_color: u32 = DWMWA_COLOR_NONE;
     let _ = unsafe {
         DwmSetWindowAttribute(
             hwnd,
