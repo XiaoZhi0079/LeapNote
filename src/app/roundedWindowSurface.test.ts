@@ -98,8 +98,9 @@ describe('rounded Tauri window surface', () => {
     expect(readCssBlock(detachedCardCss, '.detached-card')).toContain('width: 100%');
     expect(readCssBlock(detachedCardCss, '.detached-card')).toContain('height: 100%');
     expect(readCssBlock(detachedCardCss, '.detached-card')).toContain('border-radius: 12px');
-    expect(readCssBlock(detachedCardCss, '.detached-card')).toContain('box-shadow:');
-    expect(readCssBlock(detachedCardCss, '.detached-card')).toContain('inset 0 0 0 1px');
+    expect(readCssBlock(detachedCardCss, '.detached-card')).toContain('border: 0');
+    expect(readCssBlock(detachedCardCss, '.detached-card')).toContain('box-shadow: none');
+    expect(readCssBlock(detachedCardCss, '.detached-card')).not.toContain('inset 0 0 0 1px');
     expect(readCssBlock(detachedCardCss, '.detached-card .console-card-actions')).toContain('opacity: 1');
     expect(detachedCardCss).not.toContain('.pin-button');
     expect(detachedCardCss).not.toContain('0 18px 34px');
