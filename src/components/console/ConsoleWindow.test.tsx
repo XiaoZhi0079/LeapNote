@@ -530,6 +530,54 @@ describe('ConsoleWindow', () => {
     expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
   });
 
+  test('does not run another state flush before native drag takeover after the detached window is prepared', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(prepareDetachedCard).mockResolvedValueOnce(true);
+    vi.mocked(showDetachedCardAt).mockResolvedValueOnce(true);
+    vi.mocked(startDetachedCardNativeDrag).mockResolvedValueOnce(true);
+    mockWindowScreenOrigin(0, 0);
+    await renderConsoleWithState({
+      cards: [cardFixture('card_1', '接管前不二次保存', 'slot', 1000)],
+      nodes: [],
+      edges: []
+    });
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    const originalSetItem = Storage.prototype.setItem;
+    const storageSpy = vi.spyOn(Storage.prototype, 'setItem');
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+    const shell = document.querySelector('.window-shell') as HTMLElement;
+    vi.spyOn(shell, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      bottom: 460,
+      left: 0,
+      right: 760,
+      width: 760,
+      height: 460,
+      toJSON: () => ({})
+    } as DOMRect);
+
+    const card = screen.getByRole('button', { name: /接管前不二次保存/ });
+    const dragTarget = card.closest('article') as HTMLElement;
+    fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 32, clientX: 160, clientY: 140 });
+
+    await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
+    storageSpy.mockImplementation(function setItem(this: Storage, key: string, value: string) {
+      if (key === 'notehelper.state') throw new Error('state flush should not block drag takeover');
+      return originalSetItem.call(this, key, value);
+    });
+
+    fireEvent.pointerMove(dragTarget, { pointerId: 32, clientX: 171, clientY: 141 });
+
+    await waitFor(() => expect(startDetachedCardNativeDrag).toHaveBeenCalledWith(expect.objectContaining({ cardId: 'card_1' })));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /接管前不二次保存/ })).not.toBeInTheDocument());
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
+  });
+
   test('starts native drag takeover when the dragged card would be clipped by the window shell', async () => {
     vi.spyOn(window, 'open').mockReturnValue(null);
     vi.mocked(prepareDetachedCard).mockResolvedValueOnce(true);

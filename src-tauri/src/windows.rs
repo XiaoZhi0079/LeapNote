@@ -12,6 +12,7 @@ const DETACHED_CARD_WIDTH: f64 = 292.0;
 const DETACHED_CARD_HEIGHT: f64 = 54.0;
 const DETACHED_CARD_DRAG_MOVE_EVENT: &str = "notehelper:detached-card-drag-move";
 const DETACHED_CARD_DROP_EVENT: &str = "notehelper:detached-card-drop";
+const DETACHED_CARD_NATIVE_DRAG_FRAME_MS: u64 = 8;
 const DETACHED_CARD_DRAG_EVENT_INTERVAL_MS: u64 = 48;
 
 #[derive(Clone, Serialize)]
@@ -195,7 +196,7 @@ pub fn start_detached_card_native_drag(
             Instant::now() - Duration::from_millis(DETACHED_CARD_DRAG_EVENT_INTERVAL_MS);
         loop {
             let Some((cursor_x, cursor_y)) = read_cursor_position() else {
-                thread::sleep(Duration::from_millis(16));
+                thread::sleep(Duration::from_millis(DETACHED_CARD_NATIVE_DRAG_FRAME_MS));
                 continue;
             };
             let left = cursor_x - pointer_offset_x;
@@ -236,7 +237,7 @@ pub fn start_detached_card_native_drag(
                 break;
             }
 
-            thread::sleep(Duration::from_millis(16));
+            thread::sleep(Duration::from_millis(DETACHED_CARD_NATIVE_DRAG_FRAME_MS));
         }
     });
 

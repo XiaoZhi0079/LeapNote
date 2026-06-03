@@ -52,6 +52,8 @@ describe('rounded Tauri window surface', () => {
     expect(nativeWindows).toContain('builder = builder.visible(false);');
     expect(nativeWindows).not.toMatch(/thread::spawn[\s\S]*move_window_physical_position_fast\(&window/);
     expect(nativeWindows).not.toMatch(/thread::spawn[\s\S]*window\.set_always_on_top/);
+    expect(nativeWindows).toContain('DETACHED_CARD_NATIVE_DRAG_FRAME_MS: u64 = 8');
+    expect(nativeWindows).toContain('DETACHED_CARD_DRAG_EVENT_INTERVAL_MS: u64 = 48');
     expect(nativeWindows).toContain('.decorations(false)');
     expect(nativeWindows).toContain('.transparent(true)');
     expect(nativeWindows).toContain('set_shadow(false)');

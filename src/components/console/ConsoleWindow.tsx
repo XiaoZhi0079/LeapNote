@@ -730,8 +730,7 @@ export const ConsoleWindow = () => {
     dragStateRef.current = nativeDraggingState;
     setDragState(nativeDraggingState);
 
-    void flushStateAction()
-      .then(async () => {
+    void (async () => {
         if (handoff.cancelled) return false;
         const { position, hasNativeDrag } = await handoffDragToDetachedWindow(nativeDraggingState);
         if (handoff.cancelled) {
@@ -749,7 +748,7 @@ export const ConsoleWindow = () => {
         }
         setOutboundPlaceholder(null);
         return hasNativeDrag ? 'native' : 'fallback';
-      })
+      })()
       .then((completed) => {
         if (!completed) {
           activeDetachedHandoffRef.current.delete(drag.cardId);
