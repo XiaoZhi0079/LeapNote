@@ -1,4 +1,4 @@
-import { useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type CompositionEvent, type PointerEvent } from 'react';
 import type { ColorStatus, StageCardBlock } from '../../domain/types';
 
 const colorLabels: Array<{ colorStatus: ColorStatus; label: string }> = [
@@ -40,8 +40,33 @@ export const StageCardBlockView = ({
   onMarkCurrent
 }: StageCardBlockViewProps) => {
   const [isStatusPickerOpen, setIsStatusPickerOpen] = useState(false);
+  const [draftTitle, setDraftTitle] = useState(stageBlock.title);
+  const isComposingTitleRef = useRef(false);
   const displayedColorStatus = stageBlock.colorStatus === 'default' ? 'active' : stageBlock.colorStatus;
   const statusLabel = colorLabels.find((option) => option.colorStatus === displayedColorStatus)?.label ?? '进行中';
+
+  useEffect(() => {
+    if (!isComposingTitleRef.current) setDraftTitle(stageBlock.title);
+  }, [stageBlock.id, stageBlock.title]);
+
+  const commitTitle = (title: string) => {
+    onUpdate(stageBlock.id, { title });
+  };
+
+  const updateTitleDraft = (event: ChangeEvent<HTMLInputElement>) => {
+    const title = event.currentTarget.value;
+    setDraftTitle(title);
+    const nativeEvent = event.nativeEvent as InputEvent;
+    if (isComposingTitleRef.current || nativeEvent.isComposing) return;
+    commitTitle(title);
+  };
+
+  const finishTitleComposition = (event: CompositionEvent<HTMLInputElement>) => {
+    isComposingTitleRef.current = false;
+    const title = event.currentTarget.value;
+    setDraftTitle(title);
+    commitTitle(title);
+  };
 
   return (
     <article
@@ -99,8 +124,17 @@ export const StageCardBlockView = ({
         className="stage-card-title-input"
         aria-label="阶段标题"
         placeholder="新阶段"
-        value={stageBlock.title}
-        onChange={(event) => onUpdate(stageBlock.id, { title: event.target.value })}
+        value={draftTitle}
+        onPointerDown={(event) => event.stopPropagation()}
+        onFocus={() => onSelect(stageBlock.id)}
+        onChange={updateTitleDraft}
+        onCompositionStart={() => {
+          isComposingTitleRef.current = true;
+        }}
+        onCompositionEnd={finishTitleComposition}
+        onBlur={() => {
+          if (!isComposingTitleRef.current) commitTitle(draftTitle);
+        }}
       />
       <div className="stage-card-footer">
         <button

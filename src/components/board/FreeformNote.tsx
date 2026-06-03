@@ -145,11 +145,14 @@ export const FreeformNote = ({
   const editorRef = useRef<HTMLDivElement | null>(null);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const renderedFormatKeyRef = useRef<string | null>(null);
+  const isComposingRef = useRef(false);
+  const lastCommittedTextRef = useRef(note.text);
   const [stylePanel, setStylePanel] = useState<NoteStylePanel | null>(null);
 
   useLayoutEffect(() => {
     const editor = editorRef.current;
     if (!editor) return;
+    if (isComposingRef.current) return;
     const nextFormatKey = noteFormatKey(note.formats);
     const textMatches = (editor.textContent ?? '') === note.text;
     const formatChanged = renderedFormatKeyRef.current !== nextFormatKey;
@@ -157,6 +160,7 @@ export const FreeformNote = ({
       editor.innerHTML = renderNoteHtml(note);
       renderedFormatKeyRef.current = nextFormatKey;
     }
+    lastCommittedTextRef.current = note.text;
   }, [note.id, note.text, note.formats]);
 
   useEffect(() => {
@@ -189,6 +193,12 @@ export const FreeformNote = ({
 
   const closeDropdown = () => {
     setStylePanel((panel) => (panel ? { ...panel, activeMenu: null } : panel));
+  };
+
+  const commitText = (text: string) => {
+    if (lastCommittedTextRef.current === text) return;
+    lastCommittedTextRef.current = text;
+    onChange(note.id, text);
   };
 
   const getToolbarPosition = (event: MouseEvent<HTMLDivElement>) => {
@@ -242,7 +252,17 @@ export const FreeformNote = ({
         }}
         onInput={(event: FormEvent<HTMLDivElement>) => {
           setStylePanel(null);
-          onChange(note.id, event.currentTarget.textContent ?? '');
+          const nativeEvent = event.nativeEvent as InputEvent;
+          if (isComposingRef.current || nativeEvent.isComposing) return;
+          commitText(event.currentTarget.textContent ?? '');
+        }}
+        onCompositionStart={() => {
+          isComposingRef.current = true;
+        }}
+        onCompositionEnd={(event) => {
+          isComposingRef.current = false;
+          setStylePanel(null);
+          commitText(event.currentTarget.textContent ?? '');
         }}
         onContextMenu={(event) => {
           const selection = editorRef.current ? getSelectedTextRange(editorRef.current) : null;

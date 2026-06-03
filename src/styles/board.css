@@ -221,68 +221,34 @@
   top: 16px;
   left: 18px;
   z-index: 5;
-  display: grid;
-  gap: 10px;
   box-sizing: border-box;
   width: fit-content;
-  max-width: min(380px, calc(100% - 36px));
-  padding: 14px 15px;
+  max-width: min(280px, calc(100% - 36px));
+  padding: 9px 11px;
   color: #26343a;
   background: rgba(255, 255, 255, 0.82);
   border: 1px solid rgba(92, 107, 122, 0.12);
-  border-radius: 14px;
-  box-shadow: 0 16px 36px rgba(31, 41, 55, 0.08);
+  border-radius: 11px;
+  box-shadow: 0 10px 24px rgba(31, 41, 55, 0.07);
   backdrop-filter: blur(18px);
 }
 
 .summary-meta {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   min-width: 0;
   max-width: 100%;
-  gap: 6px 10px;
   color: #687780;
   font-size: 11px;
   font-weight: 700;
-}
-
-.summary-path-breadcrumb {
-  display: flex;
-  flex-wrap: wrap;
-  min-width: 0;
-  max-width: 100%;
-  gap: 6px;
-}
-
-.summary-path-branch {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.summary-path-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  color: #52616b;
-  font-size: 11px;
-  font-weight: 800;
-}
-
-.summary-path-item span {
-  max-width: 92px;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.summary-path-item i {
-  color: #93a1a7;
-  font-style: normal;
+.summary-meta span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .freeform-world {

@@ -44,21 +44,21 @@ describe('board styles', () => {
     expect(readCssBlock(boardCss, '.note-text-editor')).toContain('overflow: visible');
   });
 
-  test('sizes the flow summary card to its content until it reaches the board limit', () => {
+  test('sizes the current-stage summary card to its content until it reaches the board limit', () => {
     const boardCss = readProjectFile('src/styles/board.css');
     const summaryCardCss = readCssBlock(boardCss, '.board-summary-card');
 
     expect(summaryCardCss).toContain('width: fit-content');
-    expect(summaryCardCss).toContain('max-width: min(380px, calc(100% - 36px))');
+    expect(summaryCardCss).toContain('max-width: min(280px, calc(100% - 36px))');
     expect(summaryCardCss).not.toMatch(/\n\s*width:\s*min\(380px,\s*calc\(100% - 36px\)\);/);
   });
 
-  test('keeps long flow summary paths inside the summary card', () => {
+  test('keeps long current-stage text inside the summary card', () => {
     const boardCss = readProjectFile('src/styles/board.css');
 
-    expect(readCssBlock(boardCss, '.summary-path-breadcrumb')).toContain('max-width: 100%');
-    expect(readCssBlock(boardCss, '.summary-path-branch')).toContain('flex-wrap: wrap');
-    expect(readCssBlock(boardCss, '.summary-path-branch')).toContain('max-width: 100%');
+    expect(readCssBlock(boardCss, '.summary-meta')).toContain('white-space: nowrap');
+    expect(readCssBlock(boardCss, '.summary-meta span')).toContain('overflow: hidden');
+    expect(readCssBlock(boardCss, '.summary-meta span')).toContain('text-overflow: ellipsis');
   });
 
   test('places add-note and add-stage tools at the lower-left corner of the board', () => {

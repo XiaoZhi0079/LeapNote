@@ -42,11 +42,134 @@ type TrackedSceneArrow = {
   targetStageBlockId?: string;
 };
 
+type StageLink = {
+  sourceId: string;
+  targetId: string;
+};
+
+export type TrackedStageFlowItem = {
+  id: string;
+  title: string;
+  depth: number;
+};
+
 const readTrackedSceneArrows = (sceneJson: unknown): TrackedSceneArrow[] => {
   if (!sceneJson || typeof sceneJson !== 'object') return [];
   const arrows = (sceneJson as { arrows?: unknown }).arrows;
   if (!Array.isArray(arrows)) return [];
   return arrows.filter((arrow): arrow is TrackedSceneArrow => Boolean(arrow) && typeof arrow === 'object');
+};
+
+const buildTrackedStageLinks = (sceneJson: unknown, stageBlocks: StageCardBlock[]): StageLink[] => {
+  const stageIds = new Set(stageBlocks.map((stageBlock) => stageBlock.id));
+  const seenLinks = new Set<string>();
+
+  return readTrackedSceneArrows(sceneJson).reduce<StageLink[]>((links, arrow) => {
+    if (arrow.tracked !== true) return links;
+    if (typeof arrow.sourceStageBlockId !== 'string' || typeof arrow.targetStageBlockId !== 'string') return links;
+    if (arrow.sourceStageBlockId === arrow.targetStageBlockId) return links;
+    if (!stageIds.has(arrow.sourceStageBlockId) || !stageIds.has(arrow.targetStageBlockId)) return links;
+
+    const linkKey = `${arrow.sourceStageBlockId}->${arrow.targetStageBlockId}`;
+    if (seenLinks.has(linkKey)) return links;
+    seenLinks.add(linkKey);
+    return [...links, { sourceId: arrow.sourceStageBlockId, targetId: arrow.targetStageBlockId }];
+  }, []);
+};
+
+const buildTrackedStagePaths = (stageBlocks: StageCardBlock[], links: StageLink[]): string[][] => {
+  const stageOrder = new Map(stageBlocks.map((stageBlock, index) => [stageBlock.id, index]));
+  const linkedStageIds = new Set<string>();
+  const incomingCountById = new Map<string, number>();
+  const targetsBySourceId = new Map<string, string[]>();
+
+  links.forEach((link) => {
+    linkedStageIds.add(link.sourceId);
+    linkedStageIds.add(link.targetId);
+    incomingCountById.set(link.targetId, (incomingCountById.get(link.targetId) ?? 0) + 1);
+    targetsBySourceId.set(link.sourceId, [...(targetsBySourceId.get(link.sourceId) ?? []), link.targetId]);
+  });
+
+  const sortStageIds = (stageIds: string[]) =>
+    [...stageIds].sort((left, right) => (stageOrder.get(left) ?? Number.MAX_SAFE_INTEGER) - (stageOrder.get(right) ?? Number.MAX_SAFE_INTEGER));
+
+  const startIds = sortStageIds([...linkedStageIds].filter((stageId) => (incomingCountById.get(stageId) ?? 0) === 0));
+  const traversalStartIds = startIds.length > 0 ? startIds : sortStageIds([...linkedStageIds]);
+
+  const expandPath = (stageId: string, path: string[]): string[][] => {
+    const nextPath = [...path, stageId];
+    const targetIds = sortStageIds(targetsBySourceId.get(stageId) ?? []).filter((targetId) => !nextPath.includes(targetId));
+    if (targetIds.length === 0) return [nextPath];
+    return targetIds.flatMap((targetId) => expandPath(targetId, nextPath));
+  };
+
+  return traversalStartIds.flatMap((stageId) => expandPath(stageId, []));
+};
+
+const buildDeduplicatedTrackedStageFlow = (
+  stageBlocks: StageCardBlock[],
+  links: StageLink[]
+): Array<{ id: string; depth: number }> => {
+  const stageOrder = new Map(stageBlocks.map((stageBlock, index) => [stageBlock.id, index]));
+  const linkedStageIds = new Set<string>();
+  const incomingIdsByTargetId = new Map<string, string[]>();
+  const targetIdsBySourceId = new Map<string, string[]>();
+  const incomingCountById = new Map<string, number>();
+
+  links.forEach((link) => {
+    linkedStageIds.add(link.sourceId);
+    linkedStageIds.add(link.targetId);
+    incomingCountById.set(link.targetId, (incomingCountById.get(link.targetId) ?? 0) + 1);
+    incomingIdsByTargetId.set(link.targetId, [...(incomingIdsByTargetId.get(link.targetId) ?? []), link.sourceId]);
+    targetIdsBySourceId.set(link.sourceId, [...(targetIdsBySourceId.get(link.sourceId) ?? []), link.targetId]);
+  });
+
+  const compareStageIds = (left: string, right: string) =>
+    (stageOrder.get(left) ?? Number.MAX_SAFE_INTEGER) - (stageOrder.get(right) ?? Number.MAX_SAFE_INTEGER);
+
+  const remainingIncomingCountById = new Map(incomingCountById);
+  const readyStageIds = [...linkedStageIds].filter((stageId) => (incomingCountById.get(stageId) ?? 0) === 0).sort(compareStageIds);
+  const visitedStageIds = new Set<string>();
+  const depthById = new Map<string, number>();
+  const items: Array<{ id: string; depth: number }> = [];
+
+  const takeNextReadyStageId = () => {
+    readyStageIds.sort(compareStageIds);
+    return readyStageIds.shift();
+  };
+
+  let currentStageId = takeNextReadyStageId();
+  while (currentStageId) {
+    const activeStageId = currentStageId;
+    if (!visitedStageIds.has(activeStageId)) {
+      visitedStageIds.add(activeStageId);
+      items.push({ id: activeStageId, depth: depthById.get(activeStageId) ?? 0 });
+
+      const childIds = [...(targetIdsBySourceId.get(activeStageId) ?? [])].sort(compareStageIds);
+      childIds.forEach((childId) => {
+        const nextIncomingCount = (remainingIncomingCountById.get(childId) ?? 0) - 1;
+        remainingIncomingCountById.set(childId, nextIncomingCount);
+
+        const currentDepth = depthById.get(activeStageId) ?? 0;
+        const childDepth =
+          (incomingCountById.get(childId) ?? 0) > 1
+            ? 0
+            : childIds.length > 1
+              ? currentDepth + 1
+              : currentDepth;
+        depthById.set(childId, Math.max(depthById.get(childId) ?? 0, childDepth));
+
+        if (nextIncomingCount === 0 && !visitedStageIds.has(childId) && !readyStageIds.includes(childId)) {
+          readyStageIds.push(childId);
+        }
+      });
+    }
+
+    currentStageId = takeNextReadyStageId();
+  }
+
+  const unvisitedStageIds = [...linkedStageIds].filter((stageId) => !visitedStageIds.has(stageId)).sort(compareStageIds);
+  return [...items, ...unvisitedStageIds.map((stageId) => ({ id: stageId, depth: 0 }))];
 };
 
 export const getCurrentNode = (state: NoteHelperState, cardId: string): BoardNode | undefined => {
@@ -83,28 +206,30 @@ export const getCurrentStageText = (state: NoteHelperState, cardId: string): str
 
 export const getTrackedStagePathText = (state: NoteHelperState, cardId: string): string => {
   const scene = getBoardSceneForCard(state, cardId);
-  const stageBlocksById = new Map(getStageBlocksForCard(state, cardId).map((stageBlock) => [stageBlock.id, stageBlock]));
-  const links = readTrackedSceneArrows(scene?.sceneJson)
-    .filter((arrow) => arrow.tracked === true && arrow.sourceStageBlockId && arrow.targetStageBlockId)
-    .map((arrow) => ({
-      source: stageBlocksById.get(arrow.sourceStageBlockId ?? ''),
-      target: stageBlocksById.get(arrow.targetStageBlockId ?? '')
-    }))
-    .filter((link): link is { source: StageCardBlock; target: StageCardBlock } => Boolean(link.source && link.target));
-
+  const stageBlocks = getStageBlocksForCard(state, cardId);
+  const stageBlocksById = new Map(stageBlocks.map((stageBlock) => [stageBlock.id, stageBlock]));
+  const links = buildTrackedStageLinks(scene?.sceneJson, stageBlocks);
   if (links.length === 0) return '';
 
-  const chains: string[][] = [];
-  links.forEach((link) => {
-    const sourceTitle = link.source.title || '未命名阶段';
-    const targetTitle = link.target.title || '未命名阶段';
-    const currentChain = chains[chains.length - 1];
-    if (currentChain && currentChain[currentChain.length - 1] === sourceTitle) {
-      currentChain.push(targetTitle);
-      return;
-    }
-    chains.push([sourceTitle, targetTitle]);
-  });
+  return buildTrackedStagePaths(stageBlocks, links)
+    .map((path) =>
+      path
+        .map((stageId) => stageBlocksById.get(stageId)?.title || '未命名阶段')
+        .join(' → ')
+    )
+    .join(' / ');
+};
 
-  return chains.map((chain) => chain.join(' → ')).join(' / ');
+export const getTrackedStageFlowItems = (state: NoteHelperState, cardId: string): TrackedStageFlowItem[] => {
+  const scene = getBoardSceneForCard(state, cardId);
+  const stageBlocks = getStageBlocksForCard(state, cardId);
+  const stageBlocksById = new Map(stageBlocks.map((stageBlock) => [stageBlock.id, stageBlock]));
+  const links = buildTrackedStageLinks(scene?.sceneJson, stageBlocks);
+  if (links.length === 0) return [];
+
+  return buildDeduplicatedTrackedStageFlow(stageBlocks, links).map((item) => ({
+    id: item.id,
+    title: stageBlocksById.get(item.id)?.title || '未命名阶段',
+    depth: item.depth
+  }));
 };

@@ -4,8 +4,7 @@ import { createId } from '../../domain/ids';
 import {
   getBoardSceneForCard,
   getCurrentStageText,
-  getStageBlocksForCard,
-  getTrackedStagePathText
+  getStageBlocksForCard
 } from '../../domain/selectors';
 import { useNoteHelperStore } from '../../app/NoteHelperStore';
 import { WindowShell } from '../shared/WindowShell';
@@ -166,18 +165,6 @@ const getArrowStrokeColor = (arrow: SceneArrow) => {
   return connectorColor;
 };
 
-const splitTrackedStagePath = (trackedStagePath: string) =>
-  trackedStagePath
-    .split('/')
-    .map((path) => path.trim())
-    .filter(Boolean)
-    .map((path) =>
-      path
-        .split('→')
-        .map((stage) => stage.trim())
-        .filter(Boolean)
-    );
-
 const getBoundsFromPoints = (points: ScenePoint[]): SceneBounds | null => {
   if (points.length === 0) return null;
   const xs = points.map((point) => point[0]);
@@ -268,7 +255,6 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
   const latestSceneRef = useRef(scene);
   latestSceneRef.current = scene;
   const currentStage = getCurrentStageText(state, cardId);
-  const trackedStagePath = getTrackedStagePathText(state, cardId);
   const [activeTool, setActiveTool] = useState<BoardTool>('select');
   const [selectedElement, setSelectedElement] = useState<BoardElementSelection | null>(null);
   const [activeArrowTarget, setActiveArrowTarget] = useState<SceneArrowEndpointRef | null>(null);
@@ -1124,8 +1110,6 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     width: virtualCanvasSize,
     height: virtualCanvasSize
   };
-  const trackedPathBranches = splitTrackedStagePath(trackedStagePath);
-
   return (
     <WindowShell title="" className="board-window" onBeforeClose={flushStateAction}>
       <main className="board-body freeform-board-body">
@@ -1165,20 +1149,6 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
             <div className="summary-meta">
               <span>当前阶段：{currentStage}</span>
             </div>
-            {trackedPathBranches.length > 0 && (
-              <div className="summary-path-breadcrumb" aria-label="阶段路径">
-                {trackedPathBranches.map((branch, branchIndex) => (
-                  <span className="summary-path-branch" key={`${branch.join('-')}-${branchIndex}`}>
-                    {branch.map((stage, stageIndex) => (
-                      <span className="summary-path-item" key={`${stage}-${stageIndex}`}>
-                        <span>{stage}</span>
-                        {stageIndex < branch.length - 1 && <i aria-hidden="true">→</i>}
-                      </span>
-                    ))}
-                  </span>
-                ))}
-              </div>
-            )}
           </div>
           <div className="freeform-world" style={{ transform: `translate(${pan[0]}px, ${pan[1]}px) scale(${zoom})` }}>
             <svg
