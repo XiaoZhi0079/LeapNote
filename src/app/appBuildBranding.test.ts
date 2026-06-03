@@ -40,7 +40,8 @@ describe('app build branding', () => {
     expect(workflow).toContain('npm ci');
     expect(workflow).toContain('npm test');
     expect(workflow).toContain('npm run build');
-    expect(workflow).toContain('tauri-apps/tauri-action');
-    expect(workflow).toContain('tagName: ${{ github.ref_name }}');
+    expect(workflow).toContain('workflow_dispatch:');
+    expect(workflow).toContain('tauri-apps/tauri-action@v0');
+    expect(workflow).toContain('tagName: ${{ github.event.inputs.release_tag || github.ref_name }}');
   });
 });
