@@ -8,10 +8,9 @@ use std::{
 };
 
 use tauri::{
-    Emitter,
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    App, AppHandle, Manager, Runtime,
+    App, AppHandle, Emitter, Manager, Runtime,
 };
 
 const TRAY_SHOW_CONSOLE_ID: &str = "show-console";

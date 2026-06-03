@@ -22,6 +22,7 @@ pub fn run() {
             commands::prepare_card_window,
             commands::show_card_window_at,
             commands::move_card_window,
+            commands::start_detached_card_native_drag,
             commands::close_card_window,
             commands::hide_card_window,
             commands::open_board_window,

@@ -19,6 +19,7 @@ import {
   permanentlyDeleteAllTrashedCards,
   permanentlyDeleteTrashedCard,
   permanentlyDeleteTrashedCards,
+  redetachCard,
   restoreAllTrashedCards,
   restoreCard,
   saveBoardScene,
@@ -279,6 +280,23 @@ describe('domain mutations', () => {
       id: 'card_1',
       placement: 'detached',
       detachedPosition: { x: 460, y: 280 }
+    });
+  });
+
+  test('redetaches a card with its last visible detached position after a failed dock save', () => {
+    const state = {
+      cards: [cardFixture('card_1', 'A', 'slot', 1000)],
+      nodes: [],
+      edges: []
+    };
+
+    const restored = redetachCard(state, 'card_1', { x: 640, y: 360 }, '2026-05-16T11:05:00.000Z');
+
+    expect(restored.cards[0]).toMatchObject({
+      id: 'card_1',
+      placement: 'detached',
+      detachedPosition: { x: 640, y: 360 },
+      updatedAt: '2026-05-16T11:05:00.000Z'
     });
   });
 

@@ -8,6 +8,7 @@ const DETACHED_CARD_DRAG_MOVE_EVENT = 'notehelper:detached-card-drag-move';
 const DETACHED_CARD_DROP_EVENT = 'notehelper:detached-card-drop';
 const DETACHED_CARD_DOCK_CONFIRM_EVENT = 'notehelper:detached-card-dock-confirm';
 const DETACHED_CARD_RECALL_EVENT = 'notehelper:detached-card-recall';
+const DETACHED_CARD_READY_EVENT = 'notehelper:detached-card-ready';
 const APP_BEFORE_EXIT_EVENT = 'notehelper:app-before-exit';
 
 export type DetachedCardDragMovePayload = {
@@ -30,6 +31,15 @@ export type DetachedCardDropPayload = {
 };
 export type DetachedCardDockConfirmPayload = { cardId: string };
 export type DetachedCardRecallPayload = { cardId: string };
+export type DetachedCardReadyPayload = { cardId: string };
+export type DetachedCardNativeDragInput = {
+  cardId: string;
+  pointerOffsetX: number;
+  pointerOffsetY: number;
+  width: number;
+  height: number;
+  restoreAlwaysOnTop?: boolean;
+};
 
 export const openDetachedCard = async (cardId: string): Promise<void> => {
   if (hasTauri()) {
@@ -75,6 +85,20 @@ export const moveDetachedCardTo = async (cardId: string, x: number, y: number): 
   if (!hasTauri()) return false;
 
   await invoke('move_card_window', { cardId, x: Math.round(x), y: Math.round(y) });
+  return true;
+};
+
+export const startDetachedCardNativeDrag = async (input: DetachedCardNativeDragInput): Promise<boolean> => {
+  if (!hasTauri()) return false;
+
+  await invoke('start_detached_card_native_drag', {
+    cardId: input.cardId,
+    pointerOffsetX: Math.round(input.pointerOffsetX),
+    pointerOffsetY: Math.round(input.pointerOffsetY),
+    width: Math.round(input.width),
+    height: Math.round(input.height),
+    restoreAlwaysOnTop: input.restoreAlwaysOnTop ?? true
+  });
   return true;
 };
 
@@ -204,6 +228,13 @@ export const emitDetachedCardRecall = async (payload: DetachedCardRecallPayload)
   return true;
 };
 
+export const emitDetachedCardReady = async (payload: DetachedCardReadyPayload): Promise<boolean> => {
+  if (!hasTauri()) return false;
+
+  await emitTo('main', DETACHED_CARD_READY_EVENT, payload);
+  return true;
+};
+
 export const onDetachedCardDragMove = async (
   handler: (payload: DetachedCardDragMovePayload) => void
 ): Promise<() => void> => {
@@ -232,6 +263,41 @@ export const onDetachedCardRecall = async (
   if (!hasTauri()) return () => undefined;
 
   return listen<DetachedCardRecallPayload>(DETACHED_CARD_RECALL_EVENT, (event) => handler(event.payload));
+};
+
+export const onDetachedCardReady = async (
+  handler: (payload: DetachedCardReadyPayload) => void
+): Promise<() => void> => {
+  if (!hasTauri()) return () => undefined;
+
+  return listen<DetachedCardReadyPayload>(DETACHED_CARD_READY_EVENT, (event) => handler(event.payload));
+};
+
+export const waitForDetachedCardReady = async (cardId: string, timeoutMs = 1600): Promise<boolean> => {
+  if (!hasTauri()) return true;
+
+  return new Promise<boolean>((resolve) => {
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+    let removeListener: (() => void) | null = null;
+    let isResolved = false;
+    const finish = (isReady: boolean) => {
+      if (isResolved) return;
+      isResolved = true;
+      if (timeoutId !== null) clearTimeout(timeoutId);
+      removeListener?.();
+      resolve(isReady);
+    };
+
+    timeoutId = setTimeout(() => finish(false), timeoutMs);
+    void onDetachedCardReady((payload) => {
+      if (payload.cardId === cardId) finish(true);
+    }).then((nextRemoveListener) => {
+      if (isResolved) nextRemoveListener();
+      else removeListener = nextRemoveListener;
+    }).catch(() => {
+      finish(false);
+    });
+  });
 };
 
 export const onAppBeforeExit = async (handler: () => void | Promise<void>): Promise<() => void> => {

@@ -46,6 +46,27 @@ pub async fn move_card_window(
 }
 
 #[tauri::command]
+pub async fn start_detached_card_native_drag(
+    app: tauri::AppHandle,
+    card_id: String,
+    pointer_offset_x: i32,
+    pointer_offset_y: i32,
+    width: i32,
+    height: i32,
+    restore_always_on_top: bool,
+) -> Result<(), String> {
+    windows::start_detached_card_native_drag(
+        app,
+        card_id,
+        pointer_offset_x,
+        pointer_offset_y,
+        width,
+        height,
+        restore_always_on_top,
+    )
+}
+
+#[tauri::command]
 pub async fn close_card_window(app: tauri::AppHandle, card_id: String) -> Result<(), String> {
     windows::close_detached_card(&app, &card_id)
 }

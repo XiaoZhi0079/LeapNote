@@ -11,7 +11,9 @@ import {
   onDetachedCardRecall,
   openDetachedCardAt,
   prepareDetachedCard,
-  showDetachedCardAt
+  showDetachedCardAt,
+  startDetachedCardNativeDrag,
+  waitForDetachedCardReady
 } from '../../app/windowBridge';
 import type { Card, CardPlacement, NoteHelperState } from '../../domain/types';
 import { ConsoleWindow } from './ConsoleWindow';
@@ -28,7 +30,9 @@ vi.mock('../../app/windowBridge', async (importOriginal) => {
     onDetachedCardRecall: vi.fn(actual.onDetachedCardRecall),
     openDetachedCardAt: vi.fn(actual.openDetachedCardAt),
     prepareDetachedCard: vi.fn(actual.prepareDetachedCard),
-    showDetachedCardAt: vi.fn(actual.showDetachedCardAt)
+    showDetachedCardAt: vi.fn(actual.showDetachedCardAt),
+    startDetachedCardNativeDrag: vi.fn(actual.startDetachedCardNativeDrag),
+    waitForDetachedCardReady: vi.fn(actual.waitForDetachedCardReady)
   };
 });
 
@@ -66,8 +70,36 @@ const renderConsoleWithState = async (state: NoteHelperState) => {
   });
 };
 
+const mockWindowShellGeometry = () => {
+  const shell = document.querySelector('.window-shell') as HTMLElement;
+  return vi.spyOn(shell, 'getBoundingClientRect').mockReturnValue({
+    x: 0,
+    y: 0,
+    top: 0,
+    bottom: 460,
+    left: 0,
+    right: 320,
+    width: 320,
+    height: 460,
+    toJSON: () => ({})
+  } as DOMRect);
+};
+
 const mockCardListGeometry = (list: Element, cardRects: Array<Pick<DOMRect, 'top' | 'bottom' | 'height'>>) => {
-  vi.spyOn(list, 'getBoundingClientRect').mockReturnValue({
+  const shell = list.closest('.window-shell') as HTMLElement;
+  vi.spyOn(shell, 'getBoundingClientRect').mockReturnValue({
+    x: 0,
+    y: 0,
+    top: 0,
+    bottom: 460,
+    left: 10,
+    right: 320,
+    width: 310,
+    height: 460,
+    toJSON: () => ({})
+  } as DOMRect);
+
+  const listSpy = vi.spyOn(list, 'getBoundingClientRect').mockReturnValue({
     x: 0,
     y: 100,
     top: 100,
@@ -79,9 +111,9 @@ const mockCardListGeometry = (list: Element, cardRects: Array<Pick<DOMRect, 'top
     toJSON: () => ({})
   } as DOMRect);
 
-  Array.from(list.querySelectorAll('.console-card')).forEach((card, index) => {
+  const cardSpies = Array.from(list.querySelectorAll('.console-card')).map((card, index) => {
     const rect = cardRects[index];
-    vi.spyOn(card, 'getBoundingClientRect').mockReturnValue({
+    return vi.spyOn(card, 'getBoundingClientRect').mockReturnValue({
       x: 10,
       y: rect.top,
       top: rect.top,
@@ -93,9 +125,19 @@ const mockCardListGeometry = (list: Element, cardRects: Array<Pick<DOMRect, 'top
       toJSON: () => ({})
     } as DOMRect);
   });
+
+  return { listSpy, cardSpies };
 };
 
-const dispatchDetachedDragMove = async (payload: { cardId: string; screenX: number; screenY: number; height: number }) => {
+const dispatchDetachedDragMove = async (payload: {
+  cardId: string;
+  screenX: number;
+  screenY: number;
+  left?: number;
+  top?: number;
+  width?: number;
+  height: number;
+}) => {
   await act(async () => {
     window.dispatchEvent(new CustomEvent('notehelper:test-detached-card-drag-move', { detail: payload }));
     await Promise.resolve();
@@ -129,6 +171,7 @@ const mockDevicePixelRatio = (devicePixelRatio: number) => {
 describe('ConsoleWindow', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.clearAllMocks();
   });
 
   test('renders the Yueqian brand in the console window title', async () => {
@@ -232,7 +275,9 @@ describe('ConsoleWindow', () => {
     vi.spyOn(window, 'open').mockReturnValue(null);
     vi.mocked(prepareDetachedCard).mockClear();
     vi.mocked(openDetachedCardAt).mockClear();
+    vi.mocked(prepareDetachedCard).mockResolvedValueOnce(true);
     vi.mocked(showDetachedCardAt).mockClear();
+    vi.mocked(startDetachedCardNativeDrag).mockResolvedValueOnce(true);
     window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
     Element.prototype.setPointerCapture = vi.fn();
     Element.prototype.releasePointerCapture = vi.fn();
@@ -248,18 +293,32 @@ describe('ConsoleWindow', () => {
 
     const card = screen.getByRole('button', { name: /脱离插槽卡片/ });
     const dragTarget = card.closest('article') as HTMLElement;
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 20, bottom: 74, height: 54 }]);
     fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 1, clientX: 20, clientY: 20 });
-    expect(prepareDetachedCard).not.toHaveBeenCalled();
+    await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
+    expect(showDetachedCardAt).not.toHaveBeenCalled();
+    expect(dragTarget).not.toHaveClass('is-dragging-origin');
 
     fireEvent.pointerMove(dragTarget, { pointerId: 1, clientX: 78, clientY: 22 });
-    expect(document.querySelector('.drag-card-ghost')).toHaveTextContent('脱离插槽卡片');
-    expect(document.querySelector('.drag-card-ghost')).toHaveTextContent('当前阶段：未设置当前阶段');
     await waitFor(() => expect(document.querySelector('.outbound-placeholder')).toBeInTheDocument());
     expect(showDetachedCardAt).not.toHaveBeenCalled();
-    fireEvent.pointerUp(dragTarget, { pointerId: 1, clientX: 78, clientY: 22 });
-
+    expect(dragTarget).toHaveClass('is-dragging-origin');
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
+    await waitFor(() => expect(startDetachedCardNativeDrag).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.queryByRole('button', { name: /脱离插槽卡片/ })).not.toBeInTheDocument());
-    await waitFor(() => expect(openDetachedCardAt).toHaveBeenCalledTimes(1));
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
+
+    const nativeDragCardId = vi.mocked(startDetachedCardNativeDrag).mock.calls[0][0].cardId;
+    await dispatchDetachedDragMove({
+      cardId: nativeDragCardId,
+      screenX: 84,
+      screenY: 26,
+      left: 64,
+      top: 6,
+      height: 54
+    });
+    expect(openDetachedCardAt).not.toHaveBeenCalled();
   });
 
   test('keeps the drag ghost visible until a console card is dropped outside the list', async () => {
@@ -267,7 +326,8 @@ describe('ConsoleWindow', () => {
     vi.spyOn(window, 'open').mockReturnValue(null);
     vi.mocked(prepareDetachedCard).mockClear();
     vi.mocked(openDetachedCardAt).mockClear();
-    vi.mocked(showDetachedCardAt).mockClear();
+    vi.mocked(prepareDetachedCard).mockResolvedValueOnce(true);
+    vi.mocked(startDetachedCardNativeDrag).mockResolvedValueOnce(true);
     vi.mocked(moveDetachedCardTo).mockClear();
     vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1000);
     vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(1000);
@@ -286,31 +346,381 @@ describe('ConsoleWindow', () => {
 
     const card = screen.getByRole('button', { name: /拖出后可见/ });
     const dragTarget = card.closest('article') as HTMLElement;
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 20, bottom: 74, height: 54 }]);
     fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 4, clientX: 20, clientY: 20 });
-    expect(prepareDetachedCard).not.toHaveBeenCalled();
+    await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
+    expect(showDetachedCardAt).not.toHaveBeenCalled();
 
     fireEvent.pointerMove(dragTarget, { pointerId: 4, clientX: 70, clientY: 22 });
 
-    expect(showDetachedCardAt).not.toHaveBeenCalled();
-    expect(document.querySelector('.drag-card-ghost')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /拖出后可见/ })).toBeInTheDocument();
+    await waitFor(() => expect(startDetachedCardNativeDrag).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /拖出后可见/ })).not.toBeInTheDocument();
 
     fireEvent.pointerMove(dragTarget, { pointerId: 4, clientX: 85, clientY: 28 });
 
-    expect(moveDetachedCardTo).not.toHaveBeenCalled();
     fireEvent.pointerUp(dragTarget, { pointerId: 4, clientX: 85, clientY: 28 });
 
-    await waitFor(() => expect(openDetachedCardAt).toHaveBeenCalledTimes(1));
+    expect(openDetachedCardAt).not.toHaveBeenCalled();
   });
 
-  test('keeps the released ghost visible until the detached window opens', async () => {
+  test('hides the console ghost while native handoff is still opening', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    let finishShow: (() => void) | undefined;
+    vi.mocked(prepareDetachedCard).mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finishShow = () => resolve(true);
+        })
+    );
+    vi.mocked(startDetachedCardNativeDrag).mockResolvedValueOnce(true);
+    mockWindowScreenOrigin(0, 0);
+    await renderConsoleWithState({
+      cards: [cardFixture('card_1', '等待期间只有一个拖影', 'slot', 1000)],
+      nodes: [],
+      edges: []
+    });
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    const card = screen.getByRole('button', { name: /等待期间只有一个拖影/ });
+    const dragTarget = card.closest('article') as HTMLElement;
+    mockWindowShellGeometry();
+
+    fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 31, clientX: 20, clientY: 20 });
+    fireEvent.pointerMove(dragTarget, { pointerId: 31, clientX: 90, clientY: 25 });
+
+    await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
+    expect(showDetachedCardAt).not.toHaveBeenCalled();
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /等待期间只有一个拖影/ }).closest('article')).toHaveClass('is-dragging-origin');
+    expect(startDetachedCardNativeDrag).not.toHaveBeenCalled();
+
+    await act(async () => {
+      finishShow?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(startDetachedCardNativeDrag).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /等待期间只有一个拖影/ })).not.toBeInTheDocument());
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
+  });
+
+  test('hands drag-out to the native detached window as soon as it is ready', async () => {
+    localStorage.clear();
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(prepareDetachedCard).mockResolvedValueOnce(true);
+    vi.mocked(startDetachedCardNativeDrag).mockResolvedValueOnce(true);
+    mockWindowScreenOrigin(0, 0);
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    render(
+      <NoteHelperStoreProvider>
+        <ConsoleWindow />
+      </NoteHelperStoreProvider>
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
+    await userEvent.type(screen.getByLabelText('目标'), '预创建后显示');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    const card = screen.getByRole('button', { name: /预创建后显示/ });
+    const dragTarget = card.closest('article') as HTMLElement;
+    mockWindowShellGeometry();
+    fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 21, clientX: 20, clientY: 20 });
+    await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
+    fireEvent.pointerMove(dragTarget, { pointerId: 21, clientX: 90, clientY: 25 });
+
+    expect(showDetachedCardAt).not.toHaveBeenCalled();
+    await waitFor(() => expect(startDetachedCardNativeDrag).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pointerOffsetX: 20,
+        pointerOffsetY: 20,
+        width: expect.any(Number),
+        height: expect.any(Number)
+      })
+    ));
+    expect(openDetachedCardAt).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole('button', { name: /预创建后显示/ })).not.toBeInTheDocument());
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
+    const nativeDragCardId = vi.mocked(startDetachedCardNativeDrag).mock.calls[0][0].cardId;
+    await dispatchDetachedDragMove({
+      cardId: nativeDragCardId,
+      screenX: 96,
+      screenY: 30,
+      left: 76,
+      top: 10,
+      width: 292,
+      height: 54
+    });
+  });
+
+  test('keeps a dragged card in the console while its rectangle remains inside the window shell', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(prepareDetachedCard).mockResolvedValueOnce(true);
+    vi.mocked(startDetachedCardNativeDrag).mockResolvedValueOnce(true);
+    mockWindowScreenOrigin(0, 0);
+    await renderConsoleWithState({
+      cards: [cardFixture('card_1', '阈值后立即浮起', 'slot', 1000)],
+      nodes: [],
+      edges: []
+    });
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+
+    const card = screen.getByRole('button', { name: /阈值后立即浮起/ });
+    const dragTarget = card.closest('article') as HTMLElement;
+    fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 24, clientX: 20, clientY: 140 });
+    fireEvent.pointerMove(dragTarget, { pointerId: 24, clientX: 20, clientY: 150 });
+
+    await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
+    expect(showDetachedCardAt).not.toHaveBeenCalled();
+    expect(startDetachedCardNativeDrag).not.toHaveBeenCalled();
+    expect(dragTarget).not.toHaveClass('is-dragging-origin');
+  });
+
+  test('starts native drag takeover after a small horizontal drag while the card is still inside the console', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(prepareDetachedCard).mockResolvedValueOnce(true);
+    vi.mocked(showDetachedCardAt).mockResolvedValueOnce(true);
+    vi.mocked(startDetachedCardNativeDrag).mockResolvedValueOnce(true);
+    vi.mocked(waitForDetachedCardReady).mockResolvedValueOnce(true);
+    mockWindowScreenOrigin(0, 0);
+    await renderConsoleWithState({
+      cards: [cardFixture('card_1', '轻拖立即浮起', 'slot', 1000)],
+      nodes: [],
+      edges: []
+    });
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+    const shell = document.querySelector('.window-shell') as HTMLElement;
+    vi.spyOn(shell, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      bottom: 460,
+      left: 0,
+      right: 760,
+      width: 760,
+      height: 460,
+      toJSON: () => ({})
+    } as DOMRect);
+
+    const card = screen.getByRole('button', { name: /轻拖立即浮起/ });
+    const dragTarget = card.closest('article') as HTMLElement;
+    fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 28, clientX: 160, clientY: 140 });
+
+    await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
+    expect(showDetachedCardAt).not.toHaveBeenCalled();
+
+    fireEvent.pointerMove(dragTarget, { pointerId: 28, clientX: 171, clientY: 141 });
+
+    expect(showDetachedCardAt).not.toHaveBeenCalled();
+    await waitFor(() => expect(startDetachedCardNativeDrag).toHaveBeenCalledWith(expect.objectContaining({ cardId: 'card_1' })));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /轻拖立即浮起/ })).not.toBeInTheDocument());
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
+  });
+
+  test('starts native drag takeover when the dragged card would be clipped by the window shell', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(prepareDetachedCard).mockResolvedValueOnce(true);
+    vi.mocked(showDetachedCardAt).mockResolvedValueOnce(true);
+    vi.mocked(startDetachedCardNativeDrag).mockResolvedValueOnce(true);
+    vi.mocked(waitForDetachedCardReady).mockResolvedValueOnce(true);
+    mockWindowScreenOrigin(0, 0);
+    await renderConsoleWithState({
+      cards: [cardFixture('card_1', '边缘立即浮起', 'slot', 1000)],
+      nodes: [],
+      edges: []
+    });
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+
+    const card = screen.getByRole('button', { name: /边缘立即浮起/ });
+    const dragTarget = card.closest('article') as HTMLElement;
+    fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 25, clientX: 20, clientY: 140 });
+    await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
+    fireEvent.pointerMove(dragTarget, { pointerId: 25, clientX: 31, clientY: 140 });
+
+    expect(showDetachedCardAt).not.toHaveBeenCalled();
+    await waitFor(() => expect(startDetachedCardNativeDrag).toHaveBeenCalledWith(expect.objectContaining({ cardId: 'card_1' })));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /边缘立即浮起/ })).not.toBeInTheDocument());
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
+  });
+
+  test('takes detached ownership as soon as the pointer crosses the list edge even before the card is clipped', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(prepareDetachedCard).mockResolvedValueOnce(true);
+    vi.mocked(showDetachedCardAt).mockResolvedValueOnce(true);
+    vi.mocked(startDetachedCardNativeDrag).mockResolvedValueOnce(true);
+    vi.mocked(waitForDetachedCardReady).mockResolvedValueOnce(true);
+    mockWindowScreenOrigin(0, 0);
+    await renderConsoleWithState({
+      cards: [cardFixture('card_1', '指针出槽立即浮起', 'slot', 1000)],
+      nodes: [],
+      edges: []
+    });
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+    const shell = document.querySelector('.window-shell') as HTMLElement;
+    vi.spyOn(shell, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      bottom: 460,
+      left: 0,
+      right: 640,
+      width: 640,
+      height: 460,
+      toJSON: () => ({})
+    } as DOMRect);
+
+    const card = screen.getByRole('button', { name: /指针出槽立即浮起/ });
+    const dragTarget = card.closest('article') as HTMLElement;
+    fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 27, clientX: 260, clientY: 140 });
+    await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
+    fireEvent.pointerMove(dragTarget, { pointerId: 27, clientX: 321, clientY: 140 });
+
+    expect(321 - 250 + dragTarget.getBoundingClientRect().width).toBeLessThan(640);
+    expect(showDetachedCardAt).not.toHaveBeenCalled();
+    await waitFor(() => expect(startDetachedCardNativeDrag).toHaveBeenCalledWith(expect.objectContaining({ cardId: 'card_1' })));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /指针出槽立即浮起/ })).not.toBeInTheDocument());
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
+  });
+
+  test('does not render the same card as both a visible console card and detached drag card', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(prepareDetachedCard).mockResolvedValueOnce(true);
+    vi.mocked(showDetachedCardAt).mockResolvedValueOnce(true);
+    vi.mocked(startDetachedCardNativeDrag).mockResolvedValueOnce(true);
+    vi.mocked(waitForDetachedCardReady).mockResolvedValueOnce(true);
+    mockWindowScreenOrigin(0, 0);
+    await renderConsoleWithState({
+      cards: [cardFixture('card_1', '全局唯一卡片', 'slot', 1000)],
+      nodes: [],
+      edges: []
+    });
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+
+    const card = screen.getByRole('button', { name: /全局唯一卡片/ });
+    const dragTarget = card.closest('article') as HTMLElement;
+    fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 26, clientX: 20, clientY: 140 });
+    await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
+    fireEvent.pointerMove(dragTarget, { pointerId: 26, clientX: 31, clientY: 140 });
+
+    expect(showDetachedCardAt).not.toHaveBeenCalled();
+    await waitFor(() => expect(startDetachedCardNativeDrag).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /全局唯一卡片/ })).not.toBeInTheDocument());
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
+  });
+
+  test('keeps native takeover active when a threshold-crossed drag moves back over the list before the first native frame', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(prepareDetachedCard).mockResolvedValueOnce(true);
+    vi.mocked(showDetachedCardAt).mockResolvedValueOnce(true);
+    vi.mocked(startDetachedCardNativeDrag).mockResolvedValueOnce(true);
+    await renderConsoleWithState({
+      cards: [cardFixture('card_1', '轻拖回列表仍浮起', 'slot', 1000)],
+      nodes: [],
+      edges: []
+    });
+    mockWindowScreenOrigin(0, 0);
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+
+    const card = screen.getByRole('button', { name: /轻拖回列表仍浮起/ });
+    const dragTarget = card.closest('article') as HTMLElement;
+    fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 22, clientX: 20, clientY: 140 });
+    await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
+    fireEvent.pointerMove(dragTarget, { pointerId: 22, clientX: 360, clientY: 140 });
+    expect(showDetachedCardAt).not.toHaveBeenCalled();
+
+    fireEvent.pointerMove(dragTarget, { pointerId: 22, clientX: 80, clientY: 140 });
+
+    await waitFor(() =>
+      expect(startDetachedCardNativeDrag).toHaveBeenCalledWith(expect.objectContaining({ cardId: 'card_1' }))
+    );
+    expect(closeDetachedCard).not.toHaveBeenCalled();
+    await waitFor(() => expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: /轻拖回列表仍浮起/ })).not.toBeInTheDocument();
+
+    await dispatchDetachedDragMove({
+      cardId: 'card_1',
+      screenX: 86,
+      screenY: 144,
+      left: 76,
+      top: 124,
+      height: 54
+    });
+  });
+
+  test('falls back to direct native show when hidden preparation is unavailable', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(prepareDetachedCard).mockResolvedValueOnce(false);
+    vi.mocked(showDetachedCardAt).mockResolvedValueOnce(true);
+    vi.mocked(startDetachedCardNativeDrag).mockResolvedValueOnce(true);
+    await renderConsoleWithState({
+      cards: [cardFixture('card_1', '直接接管仍留在列表', 'slot', 1000)],
+      nodes: [],
+      edges: []
+    });
+    mockWindowScreenOrigin(0, 0);
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    const card = screen.getByRole('button', { name: /直接接管仍留在列表/ });
+    const dragTarget = card.closest('article') as HTMLElement;
+    mockWindowShellGeometry();
+
+    fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 23, clientX: 20, clientY: 20 });
+    await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
+    fireEvent.pointerMove(dragTarget, { pointerId: 23, clientX: 90, clientY: 25 });
+    await waitFor(() => expect(showDetachedCardAt).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(startDetachedCardNativeDrag).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /直接接管仍留在列表/ })).not.toBeInTheDocument());
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
+
+    await dispatchDetachedDragMove({
+      cardId: 'card_1',
+      screenX: 96,
+      screenY: 30,
+      left: 76,
+      top: 10,
+      width: 292,
+      height: 54
+    });
+  });
+
+  test('hides the console ghost while fallback detached opening is pending', async () => {
     localStorage.clear();
     vi.spyOn(window, 'open').mockReturnValue(null);
     let finishOpen: (() => void) | undefined;
-    vi.mocked(openDetachedCardAt).mockImplementationOnce(
+    vi.mocked(showDetachedCardAt).mockImplementationOnce(
       () =>
         new Promise<boolean>((resolve) => {
-          finishOpen = () => resolve(true);
+          finishOpen = () => resolve(false);
         })
     );
     mockWindowScreenOrigin(0, 0);
@@ -329,13 +739,14 @@ describe('ConsoleWindow', () => {
 
     const card = screen.getByRole('button', { name: /等待弹出保持可见/ });
     const dragTarget = card.closest('article') as HTMLElement;
+    mockWindowShellGeometry();
     fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 12, clientX: 20, clientY: 20 });
     fireEvent.pointerMove(dragTarget, { pointerId: 12, clientX: 90, clientY: 25 });
     fireEvent.pointerUp(dragTarget, { pointerId: 12, clientX: 120, clientY: 30 });
 
-    await waitFor(() => expect(openDetachedCardAt).toHaveBeenCalledTimes(1));
-    expect(document.querySelector('.drag-card-ghost')).toHaveTextContent('等待弹出保持可见');
-    expect(document.querySelector('.drag-card-ghost')).toHaveClass('is-opening');
+    await waitFor(() => expect(showDetachedCardAt).toHaveBeenCalledTimes(1));
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /等待弹出保持可见/ }).closest('article')).toHaveClass('is-dragging-origin');
 
     await act(async () => {
       finishOpen?.();
@@ -347,7 +758,159 @@ describe('ConsoleWindow', () => {
     expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
   });
 
-  test('uses the pointer-up coordinates when opening a card dropped outside the console', async () => {
+  test('clears the console ghost once native detached dragging starts', async () => {
+    localStorage.clear();
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(prepareDetachedCard).mockResolvedValueOnce(true);
+    vi.mocked(showDetachedCardAt).mockResolvedValueOnce(true);
+    vi.mocked(startDetachedCardNativeDrag).mockResolvedValueOnce(true);
+    vi.mocked(waitForDetachedCardReady).mockResolvedValueOnce(true);
+    mockWindowScreenOrigin(0, 0);
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    render(
+      <NoteHelperStoreProvider>
+        <ConsoleWindow />
+      </NoteHelperStoreProvider>
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
+    await userEvent.type(screen.getByLabelText('目标'), '等待渲染保持可见');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    const card = screen.getByRole('button', { name: /等待渲染保持可见/ });
+    const dragTarget = card.closest('article') as HTMLElement;
+    mockWindowShellGeometry();
+    fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 15, clientX: 20, clientY: 20 });
+    await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
+    fireEvent.pointerMove(dragTarget, { pointerId: 15, clientX: 90, clientY: 25 });
+
+    expect(showDetachedCardAt).not.toHaveBeenCalled();
+    expect(waitForDetachedCardReady).not.toHaveBeenCalled();
+    await waitFor(() => expect(startDetachedCardNativeDrag).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /等待渲染保持可见/ })).not.toBeInTheDocument());
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
+
+    const nativeDragCardId = vi.mocked(startDetachedCardNativeDrag).mock.calls[0][0].cardId;
+    await dispatchDetachedDragMove({
+      cardId: nativeDragCardId,
+      screenX: 96,
+      screenY: 30,
+      height: 54
+    });
+  });
+
+  test('does not wait for hidden prepared readiness before native takeover', async () => {
+    localStorage.clear();
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(prepareDetachedCard).mockResolvedValueOnce(true);
+    vi.mocked(showDetachedCardAt).mockResolvedValueOnce(true);
+    vi.mocked(startDetachedCardNativeDrag).mockResolvedValueOnce(true);
+    vi.mocked(waitForDetachedCardReady).mockResolvedValueOnce(false);
+    mockWindowScreenOrigin(0, 0);
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    render(
+      <NoteHelperStoreProvider>
+        <ConsoleWindow />
+      </NoteHelperStoreProvider>
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
+    await userEvent.type(screen.getByLabelText('目标'), '渲染失败仍保留');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    const card = screen.getByRole('button', { name: /渲染失败仍保留/ });
+    const dragTarget = card.closest('article') as HTMLElement;
+    mockWindowShellGeometry();
+    fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 16, clientX: 20, clientY: 20 });
+    await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
+    fireEvent.pointerMove(dragTarget, { pointerId: 16, clientX: 90, clientY: 25 });
+    fireEvent.pointerUp(dragTarget, { pointerId: 16, clientX: 120, clientY: 30 });
+
+    expect(waitForDetachedCardReady).not.toHaveBeenCalled();
+    expect(showDetachedCardAt).not.toHaveBeenCalled();
+    await waitFor(() => expect(startDetachedCardNativeDrag).toHaveBeenCalledTimes(1));
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: /渲染失败仍保留/ })).not.toBeInTheDocument());
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
+  });
+
+  test('keeps a dragged-out card in the console if native drag cannot take over after showing the window', async () => {
+    localStorage.clear();
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(prepareDetachedCard).mockResolvedValueOnce(true);
+    vi.mocked(showDetachedCardAt).mockResolvedValueOnce(true);
+    vi.mocked(startDetachedCardNativeDrag).mockResolvedValueOnce(false);
+    vi.mocked(waitForDetachedCardReady).mockResolvedValueOnce(true);
+    mockWindowScreenOrigin(0, 0);
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    render(
+      <NoteHelperStoreProvider>
+        <ConsoleWindow />
+      </NoteHelperStoreProvider>
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
+    await userEvent.type(screen.getByLabelText('目标'), '接管失败仍保留');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    const card = screen.getByRole('button', { name: /接管失败仍保留/ });
+    const dragTarget = card.closest('article') as HTMLElement;
+    mockWindowShellGeometry();
+    fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 17, clientX: 20, clientY: 20 });
+    await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
+    fireEvent.pointerMove(dragTarget, { pointerId: 17, clientX: 90, clientY: 25 });
+
+    expect(showDetachedCardAt).not.toHaveBeenCalled();
+    await waitFor(() => expect(startDetachedCardNativeDrag).toHaveBeenCalledTimes(1));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /接管失败仍保留/ })).toBeInTheDocument());
+    expect(closeDetachedCard).toHaveBeenCalled();
+    const savedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
+    expect(savedState.cards.find((item) => item.goal === '接管失败仍保留')).toMatchObject({ placement: 'slot' });
+  });
+
+  test('flushes a newly created card before opening it from drag-out', async () => {
+    localStorage.clear();
+    let persistedCardWasAvailableWhenOpening = false;
+    const open = vi.spyOn(window, 'open').mockImplementation(() => {
+      const persistedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{"cards":[]}') as NoteHelperState;
+      persistedCardWasAvailableWhenOpening = persistedState.cards.some((card) => card.goal === '拖出前保存卡片');
+      return null;
+    });
+    mockWindowScreenOrigin(0, 0);
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    Element.prototype.setPointerCapture = vi.fn();
+    Element.prototype.releasePointerCapture = vi.fn();
+    render(
+      <NoteHelperStoreProvider>
+        <ConsoleWindow />
+      </NoteHelperStoreProvider>
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
+    await userEvent.type(screen.getByLabelText('目标'), '拖出前保存卡片');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+    expect(screen.getByText('拖出前保存卡片')).toBeInTheDocument();
+    localStorage.removeItem('notehelper.state');
+
+    const card = screen.getByRole('button', { name: /拖出前保存卡片/ });
+    const dragTarget = card.closest('article') as HTMLElement;
+    mockWindowShellGeometry();
+    fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 14, clientX: 20, clientY: 20 });
+    fireEvent.pointerMove(dragTarget, { pointerId: 14, clientX: 90, clientY: 25 });
+    fireEvent.pointerUp(dragTarget, { pointerId: 14, clientX: 120, clientY: 30 });
+
+    await waitFor(() => expect(showDetachedCardAt).toHaveBeenCalledTimes(1));
+    expect(persistedCardWasAvailableWhenOpening).toBe(true);
+  });
+
+  test('uses the first drag-out coordinates when immediately taking over with a detached card', async () => {
     localStorage.clear();
     vi.spyOn(window, 'open').mockReturnValue(null);
     vi.mocked(openDetachedCardAt).mockClear();
@@ -367,17 +930,19 @@ describe('ConsoleWindow', () => {
 
     const card = screen.getByRole('button', { name: /松手位置开窗/ });
     const dragTarget = card.closest('article') as HTMLElement;
+    mockWindowShellGeometry();
     fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 10, clientX: 20, clientY: 20 });
     fireEvent.pointerMove(dragTarget, { pointerId: 10, clientX: 70, clientY: 22 });
     fireEvent.pointerUp(dragTarget, { pointerId: 10, clientX: 110, clientY: 50 });
 
-    await waitFor(() => expect(openDetachedCardAt).toHaveBeenCalledWith(expect.any(String), 90, 30));
+    await waitFor(() => expect(showDetachedCardAt).toHaveBeenCalledWith(expect.any(String), 50, 2));
+    expect(openDetachedCardAt).not.toHaveBeenCalled();
   });
 
   test('keeps a card in the console if opening the detached window fails', async () => {
     localStorage.clear();
     vi.spyOn(window, 'open').mockReturnValue(null);
-    vi.mocked(openDetachedCardAt).mockRejectedValueOnce(new Error('native open failed'));
+    vi.mocked(showDetachedCardAt).mockRejectedValueOnce(new Error('native show failed'));
     mockWindowScreenOrigin(0, 0);
     window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
     Element.prototype.setPointerCapture = vi.fn();
@@ -394,11 +959,12 @@ describe('ConsoleWindow', () => {
 
     const card = screen.getByRole('button', { name: /开窗失败仍留在控制台/ });
     const dragTarget = card.closest('article') as HTMLElement;
+    mockWindowShellGeometry();
     fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 6, clientX: 20, clientY: 20 });
     fireEvent.pointerMove(dragTarget, { pointerId: 6, clientX: 90, clientY: 25 });
     fireEvent.pointerUp(dragTarget, { pointerId: 6, clientX: 120, clientY: 30 });
 
-    await waitFor(() => expect(openDetachedCardAt).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(showDetachedCardAt).toHaveBeenCalledTimes(1));
     expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /开窗失败仍留在控制台/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /开窗失败仍留在控制台/ }).closest('article')).toHaveClass('is-recalled');
@@ -543,14 +1109,36 @@ describe('ConsoleWindow', () => {
     const card = screen.getByRole('button', { name: /仍然按点击处理/ });
     const dragTarget = card.closest('article') as HTMLElement;
     fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 2, clientX: 20, clientY: 20 });
-    fireEvent.pointerMove(dragTarget, { pointerId: 2, clientX: 42, clientY: 25 });
-    fireEvent.pointerUp(dragTarget, { pointerId: 2, clientX: 42, clientY: 25 });
+    fireEvent.pointerMove(dragTarget, { pointerId: 2, clientX: 24, clientY: 22 });
+    fireEvent.pointerUp(dragTarget, { pointerId: 2, clientX: 24, clientY: 22 });
 
     expect(open).not.toHaveBeenCalled();
 
     await userEvent.click(card);
 
     await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+  });
+
+  test('keeps a clicked card in the console if opening the detached window fails', async () => {
+    localStorage.clear();
+    vi.mocked(openDetachedCardAt).mockRejectedValueOnce(new Error('native open failed'));
+    window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
+    render(
+      <NoteHelperStoreProvider>
+        <ConsoleWindow />
+      </NoteHelperStoreProvider>
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
+    await userEvent.type(screen.getByLabelText('目标'), '点击开窗失败仍留在控制台');
+    await userEvent.click(screen.getByRole('button', { name: '保存' }));
+
+    await userEvent.click(screen.getByRole('button', { name: /点击开窗失败仍留在控制台/ }));
+
+    await waitFor(() => expect(openDetachedCardAt).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('button', { name: /点击开窗失败仍留在控制台/ })).toBeInTheDocument();
+    const savedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
+    expect(savedState.cards[0]).toMatchObject({ goal: '点击开窗失败仍留在控制台', placement: 'slot' });
   });
 
   test('does not hide a console card when it is only selected or moved below the drag threshold', async () => {
@@ -575,20 +1163,23 @@ describe('ConsoleWindow', () => {
     expect(dragTarget).not.toHaveClass('is-dragging-origin');
     expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
 
-    fireEvent.pointerMove(dragTarget, { pointerId: 13, clientX: 42, clientY: 25 });
+    fireEvent.pointerMove(dragTarget, { pointerId: 13, clientX: 24, clientY: 22 });
 
     expect(dragTarget).not.toHaveClass('is-dragging-origin');
     expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
 
-    fireEvent.pointerUp(dragTarget, { pointerId: 13, clientX: 42, clientY: 25 });
+    fireEvent.pointerUp(dragTarget, { pointerId: 13, clientX: 24, clientY: 22 });
 
     expect(screen.getByRole('button', { name: /轻触不消失/ })).toBeInTheDocument();
   });
 
-  test('shows the original card again when a dragged console card returns inside the list', async () => {
+  test('keeps native ownership when a threshold-crossed drag moves back over the list after native start', async () => {
     vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(prepareDetachedCard).mockResolvedValueOnce(true);
+    vi.mocked(showDetachedCardAt).mockResolvedValueOnce(true);
+    vi.mocked(startDetachedCardNativeDrag).mockResolvedValueOnce(true);
     await renderConsoleWithState({
-      cards: [cardFixture('card_1', '拖回列表内不消失', 'slot', 1000)],
+      cards: [cardFixture('card_1', '拖回列表内仍浮起', 'slot', 1000)],
       nodes: [],
       edges: []
     });
@@ -598,22 +1189,32 @@ describe('ConsoleWindow', () => {
     const list = document.querySelector('.card-list') as HTMLElement;
     mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
 
-    const card = screen.getByRole('button', { name: /拖回列表内不消失/ });
+    const card = screen.getByRole('button', { name: /拖回列表内仍浮起/ });
     const dragTarget = card.closest('article') as HTMLElement;
     fireEvent.pointerDown(dragTarget, { button: 0, pointerId: 14, clientX: 20, clientY: 140 });
+    await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
     fireEvent.pointerMove(dragTarget, { pointerId: 14, clientX: 360, clientY: 140 });
 
-    expect(dragTarget).toHaveClass('is-dragging-origin');
-    expect(document.querySelector('.drag-card-ghost')).toBeInTheDocument();
-
-    fireEvent.pointerMove(dragTarget, { pointerId: 14, clientX: 80, clientY: 140 });
-
-    expect(dragTarget).not.toHaveClass('is-dragging-origin');
+    expect(showDetachedCardAt).not.toHaveBeenCalled();
+    await waitFor(() => expect(startDetachedCardNativeDrag).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /拖回列表内仍浮起/ })).not.toBeInTheDocument());
     expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
 
-    fireEvent.pointerUp(dragTarget, { pointerId: 14, clientX: 80, clientY: 140 });
+    vi.mocked(closeDetachedCard).mockClear();
+    fireEvent.pointerMove(dragTarget, { pointerId: 14, clientX: 80, clientY: 140 });
 
-    expect(screen.getByRole('button', { name: /拖回列表内不消失/ })).toBeInTheDocument();
+    expect(closeDetachedCard).not.toHaveBeenCalled();
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
+
+    await dispatchDetachedDragMove({
+      cardId: 'card_1',
+      screenX: 86,
+      screenY: 144,
+      left: 76,
+      top: 124,
+      height: 54
+    });
+    expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
   });
 
   test('does not edit a card goal by double clicking the goal text', async () => {
@@ -861,6 +1462,35 @@ describe('ConsoleWindow', () => {
     expect(placeholder).toHaveStyle({ height: '54px' });
   });
 
+  test('reuses dock hit-test geometry across repeated detached drag move events', async () => {
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '第一张性能插槽', 'slot', 1000),
+        cardFixture('card_2', '第二张性能插槽', 'slot', 2000),
+        cardFixture('card_3', '性能拖回卡片', 'detached', 3000)
+      ],
+      nodes: [],
+      edges: []
+    });
+    const list = document.querySelector('.card-list') as HTMLElement;
+    const { listSpy, cardSpies } = mockCardListGeometry(list, [
+      { top: 120, bottom: 174, height: 54 },
+      { top: 184, bottom: 238, height: 54 }
+    ]);
+
+    await dispatchDetachedDragMove({ cardId: 'card_3', screenX: 80, screenY: 126, height: 54 });
+    const listCallsAfterFirstMove = listSpy.mock.calls.length;
+    const cardCallsAfterFirstMove = cardSpies.reduce((total, spy) => total + spy.mock.calls.length, 0);
+
+    await dispatchDetachedDragMove({ cardId: 'card_3', screenX: 82, screenY: 128, height: 54 });
+    await dispatchDetachedDragMove({ cardId: 'card_3', screenX: 84, screenY: 130, height: 54 });
+    await dispatchDetachedDragMove({ cardId: 'card_3', screenX: 86, screenY: 132, height: 54 });
+
+    expect(listSpy.mock.calls.length).toBe(listCallsAfterFirstMove);
+    expect(cardSpies.reduce((total, spy) => total + spy.mock.calls.length, 0)).toBe(cardCallsAfterFirstMove);
+    expect(document.querySelectorAll('.dock-placeholder')).toHaveLength(1);
+  });
+
   test('uses screen coordinates for dock hit testing when the console window is offset', async () => {
     mockWindowScreenOrigin(400, 300);
     await renderConsoleWithState({
@@ -900,6 +1530,43 @@ describe('ConsoleWindow', () => {
     expect(await screen.findByText('拖回后可见')).toBeInTheDocument();
     expect(document.querySelector('.dock-placeholder')).not.toBeInTheDocument();
     expect(list).not.toHaveClass('is-dock-over');
+  });
+
+  test('persists a native-dragged detached card position when it is dropped outside the card list', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '控制台保留卡', 'slot', 1000),
+        {
+          ...cardFixture('card_2', '外部松手保存位置', 'detached', 2000),
+          detachedPosition: { x: 300, y: 220 }
+        }
+      ],
+      nodes: [],
+      edges: []
+    });
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+
+    await dispatchDetachedDrop({
+      cardId: 'card_2',
+      screenX: 900,
+      screenY: 700,
+      left: 860,
+      top: 660,
+      width: 292,
+      height: 54
+    });
+
+    expect(screen.queryByText('外部松手保存位置')).not.toBeInTheDocument();
+    await waitFor(() => {
+      const savedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
+      expect(savedState.cards.find((card) => card.id === 'card_2')).toMatchObject({
+        placement: 'detached',
+        detachedPosition: { x: 860, y: 660 }
+      });
+    });
+    expect(emitDetachedCardDockConfirm).not.toHaveBeenCalled();
   });
 
   test('docks a detached card on drop even when no prior drag move placeholder was received', async () => {
@@ -966,6 +1633,60 @@ describe('ConsoleWindow', () => {
     expect(emitDetachedCardDockConfirm).toHaveBeenCalledWith({ cardId: 'card_2' });
   });
 
+  test('confirms docking only after the docked slot state is persisted', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(emitDetachedCardDockConfirm).mockImplementation(async () => {
+      const savedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
+      expect(savedState.cards.find((card) => card.id === 'card_2')).toMatchObject({ placement: 'slot' });
+      return false;
+    });
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '确认前插槽卡', 'slot', 1000),
+        {
+          ...cardFixture('card_2', '保存后确认拖回卡片', 'detached', 2000),
+          detachedPosition: { x: 800, y: 600 }
+        }
+      ],
+      nodes: [],
+      edges: []
+    });
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+
+    await dispatchDetachedDrop({ cardId: 'card_2', screenX: 80, screenY: 190 });
+
+    await waitFor(() => expect(emitDetachedCardDockConfirm).toHaveBeenCalledWith({ cardId: 'card_2' }));
+  });
+
+  test('keeps a dropped detached card out of the console when persisting the dock fails', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    vi.mocked(emitDetachedCardDockConfirm).mockClear();
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '失败前插槽卡', 'slot', 1000),
+        {
+          ...cardFixture('card_2', '保存失败拖回卡片', 'detached', 2000),
+          detachedPosition: { x: 800, y: 600 }
+        }
+      ],
+      nodes: [],
+      edges: []
+    });
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+    const originalSetItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function setItem(this: Storage, key: string, value: string) {
+      if (key === 'notehelper.state') throw new Error('simulated save failure');
+      return originalSetItem.call(this, key, value);
+    });
+
+    await dispatchDetachedDrop({ cardId: 'card_2', screenX: 80, screenY: 190, left: 760, top: 520, height: 54 });
+
+    await waitFor(() => expect(screen.queryByText('保存失败拖回卡片')).not.toBeInTheDocument());
+    expect(emitDetachedCardDockConfirm).not.toHaveBeenCalled();
+  });
+
   test('docks a recalled detached card from the console window', async () => {
     let recallHandler: ((payload: { cardId: string }) => void) | undefined;
     vi.mocked(onDetachedCardRecall).mockImplementation(async (handler) => {
@@ -991,6 +1712,77 @@ describe('ConsoleWindow', () => {
 
     await waitFor(() => expect(screen.getByText('待收回卡片')).toBeInTheDocument());
     expect(emitDetachedCardDockConfirm).toHaveBeenCalledWith({ cardId: 'card_2' });
+  });
+
+  test('confirms recall docking only after the recalled slot state is persisted', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    let recallHandler: ((payload: { cardId: string }) => void) | undefined;
+    vi.mocked(onDetachedCardRecall).mockImplementation(async (handler) => {
+      recallHandler = handler;
+      return vi.fn();
+    });
+    vi.mocked(emitDetachedCardDockConfirm).mockImplementation(async () => {
+      const savedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
+      expect(savedState.cards.find((card) => card.id === 'card_2')).toMatchObject({ placement: 'slot' });
+      return false;
+    });
+
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '控制台卡片', 'slot', 1000),
+        {
+          ...cardFixture('card_2', '保存后确认收回卡片', 'detached', 2000),
+          detachedPosition: { x: 720, y: 520 }
+        }
+      ],
+      nodes: [],
+      edges: []
+    });
+
+    await waitFor(() => expect(onDetachedCardRecall).toHaveBeenCalled());
+    await act(async () => {
+      recallHandler?.({ cardId: 'card_2' });
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(emitDetachedCardDockConfirm).toHaveBeenCalledWith({ cardId: 'card_2' }));
+  });
+
+  test('keeps a recalled detached card out of the console when persisting the recall fails', async () => {
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    let recallHandler: ((payload: { cardId: string }) => void) | undefined;
+    vi.mocked(onDetachedCardRecall).mockImplementation(async (handler) => {
+      recallHandler = handler;
+      return vi.fn();
+    });
+    vi.mocked(emitDetachedCardDockConfirm).mockClear();
+
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '控制台卡片', 'slot', 1000),
+        {
+          ...cardFixture('card_2', '保存失败收回卡片', 'detached', 2000),
+          detachedPosition: { x: 720, y: 520 }
+        }
+      ],
+      nodes: [],
+      edges: []
+    });
+    const originalSetItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function setItem(this: Storage, key: string, value: string) {
+      if (key === 'notehelper.state') throw new Error('simulated save failure');
+      return originalSetItem.call(this, key, value);
+    });
+
+    await waitFor(() => expect(onDetachedCardRecall).toHaveBeenCalled());
+    await act(async () => {
+      recallHandler?.({ cardId: 'card_2' });
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(screen.queryByText('保存失败收回卡片')).not.toBeInTheDocument());
+    expect(emitDetachedCardDockConfirm).not.toHaveBeenCalled();
   });
 
   test('does not confirm docking when the dropped card is already deleted', async () => {
@@ -1122,6 +1914,33 @@ describe('ConsoleWindow', () => {
     expect(getCurrentWindowOuterPosition).toHaveBeenCalledTimes(1);
     expect(list).toHaveClass('is-dock-over');
     expect(document.querySelector('.dock-placeholder')).toBeInTheDocument();
+  });
+
+  test('reuses cached physical window origin across rapid drag moves but refreshes on drop', async () => {
+    mockDevicePixelRatio(2);
+    vi.mocked(getCurrentWindowOuterPosition).mockResolvedValue({ x: 1000, y: 800 });
+    await renderConsoleWithState({
+      cards: [
+        cardFixture('card_1', '缓存插槽卡', 'slot', 1000),
+        cardFixture('card_2', '缓存拖回卡片', 'detached', 2000)
+      ],
+      nodes: [],
+      edges: []
+    });
+    await waitFor(() => expect(getCurrentWindowOuterPosition).toHaveBeenCalled());
+    vi.mocked(getCurrentWindowOuterPosition).mockClear();
+    vi.mocked(getCurrentWindowOuterPosition).mockResolvedValue({ x: 1300, y: 900 });
+    const list = document.querySelector('.card-list') as HTMLElement;
+    mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
+
+    await dispatchDetachedDragMove({ cardId: 'card_2', screenX: 1460, screenY: 1150, height: 54 });
+    await dispatchDetachedDragMove({ cardId: 'card_2', screenX: 1462, screenY: 1152, height: 54 });
+
+    expect(getCurrentWindowOuterPosition).toHaveBeenCalledTimes(1);
+
+    await dispatchDetachedDrop({ cardId: 'card_2', screenX: 1462, screenY: 1152 });
+
+    expect(getCurrentWindowOuterPosition).toHaveBeenCalledTimes(2);
   });
 
   test('renders the dock placeholder at the computed insert index', async () => {

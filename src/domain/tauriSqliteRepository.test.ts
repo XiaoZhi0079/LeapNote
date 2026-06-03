@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import { createInitialState } from './defaults';
-import { createCard, createEdge, createNode, createStageCardBlock, saveBoardScene } from './mutations';
+import { createCard, createEdge, createNode, createStageCardBlock, detachCard, dockCardAt, saveBoardScene } from './mutations';
 import type { NoteHelperState } from './types';
 import { TauriSqliteRepository, type SqlDatabase } from './tauriSqliteRepository';
 
@@ -418,6 +418,35 @@ describe('TauriSqliteRepository', () => {
     expect((loadedState.boardScenes?.[0].sceneJson as { notes: Array<{ id: string }> }).notes).toEqual([
       expect.objectContaining({ id: 'note_2' })
     ]);
+  });
+
+  test('detached-card scoped saves cannot re-detach a card already docked by the console', async () => {
+    const db = createMockDatabase();
+    const repository = new TauriSqliteRepository(Promise.resolve(db));
+    const baseState = structuredStateFixture();
+    const detachedSnapshot = detachCard(baseState, 'card_1', '2026-05-13T00:05:00.000Z', { x: 640, y: 360 });
+    await repository.saveState(detachedSnapshot);
+
+    const consoleDockedState = dockCardAt(detachedSnapshot, 'card_1', 0, '2026-05-13T00:06:00.000Z');
+    await repository.saveState(consoleDockedState, { scope: 'console' });
+
+    const staleDetachedState = {
+      ...detachedSnapshot,
+      cards: detachedSnapshot.cards.map((card) => ({
+        ...card,
+        goal: '独立窗口晚到的文本',
+        updatedAt: '2026-05-13T00:07:00.000Z'
+      }))
+    };
+    await repository.saveState(staleDetachedState, { scope: { kind: 'detached-card', cardId: 'card_1' } });
+
+    const loadedState = await repository.loadState();
+    expect(loadedState.cards[0]).toMatchObject({
+      id: 'card_1',
+      goal: '独立窗口晚到的文本',
+      placement: 'slot'
+    });
+    expect(loadedState.cards[0]).not.toHaveProperty('detachedPosition');
   });
 
   test('migrates legacy kv state into normalized sqlite tables on load', async () => {

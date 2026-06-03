@@ -22,6 +22,7 @@ import {
   permanentlyDeleteAllTrashedCards,
   permanentlyDeleteTrashedCard,
   permanentlyDeleteTrashedCards,
+  redetachCard,
   restoreAllTrashedCards,
   restoreBoardSnapshot,
   restoreCard,
@@ -48,6 +49,7 @@ type StoreContextValue = {
   updateCardAction(cardId: string, title: string, goal: string, colorStatus?: ColorStatus): void;
   detachCardAction(cardId: string, detachedPosition?: DetachedPosition): void;
   updateDetachedCardPositionAction(cardId: string, detachedPosition: DetachedPosition): void;
+  redetachCardAction(cardId: string, detachedPosition: DetachedPosition): void;
   dockCardAtAction(cardId: string, insertIndex: number): void;
   completeCardAction(cardId: string): void;
   restoreCompletedCardAction(cardId: string): void;
@@ -248,6 +250,9 @@ export const NoteHelperStoreProvider = ({ children }: { children: React.ReactNod
       },
       updateDetachedCardPositionAction(cardId, detachedPosition) {
         updateStoreState((current) => updateDetachedCardPosition(current, cardId, detachedPosition, now()));
+      },
+      redetachCardAction(cardId, detachedPosition) {
+        updateStoreState((current) => redetachCard(current, cardId, detachedPosition, now()));
       },
       dockCardAtAction(cardId, insertIndex) {
         updateStoreState((current) => dockCardAt(current, cardId, insertIndex, now()));

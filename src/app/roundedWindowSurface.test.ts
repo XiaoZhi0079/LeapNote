@@ -35,7 +35,8 @@ describe('rounded Tauri window surface', () => {
       height: 460,
       decorations: false,
       transparent: true,
-      shadow: false
+      shadow: false,
+      visible: true
     });
     expect(nativeWindows).toMatch(/kind == "board"\s*\{\s*800\.0\s*\}/);
     expect(nativeWindows).toContain('DETACHED_CARD_WIDTH: f64 = 292.0');
@@ -43,6 +44,14 @@ describe('rounded Tauri window surface', () => {
     expect(nativeWindows).toMatch(/kind == "board"\s*\{\s*600\.0\s*\}/);
     expect(nativeWindows).toContain('set_size');
     expect(nativeWindows).toContain('set_resizable(false)');
+    expect(nativeWindows).toMatch(
+      /if visible\s*\{\s*window\.show\(\)\.map_err\(\|error\| error\.to_string\(\)\)\?;\s*window\.set_focus\(\)\.map_err\(\|error\| error\.to_string\(\)\)\?;\s*\}/
+    );
+    expect(nativeWindows).toContain('let build_hidden = kind == "detached-card" || !visible;');
+    expect(nativeWindows).toContain('if build_hidden {');
+    expect(nativeWindows).toContain('builder = builder.visible(false);');
+    expect(nativeWindows).not.toMatch(/thread::spawn[\s\S]*move_window_physical_position_fast\(&window/);
+    expect(nativeWindows).not.toMatch(/thread::spawn[\s\S]*window\.set_always_on_top/);
     expect(nativeWindows).toContain('.decorations(false)');
     expect(nativeWindows).toContain('.transparent(true)');
     expect(nativeWindows).toContain('set_shadow(false)');
@@ -79,6 +88,8 @@ describe('rounded Tauri window surface', () => {
     expect(readCssBlock(consoleCss, '.console-card-actions .card-color-swatch')).toContain(
       'background: var(--swatch-color)'
     );
+    expect(readCssBlock(consoleCss, '.console-card.is-dragging-origin')).not.toContain('visibility: hidden');
+    expect(readCssBlock(consoleCss, '.console-card.is-dragging-origin > *')).toContain('opacity: 0');
     expect(capabilities.windows).toContain('detached-card-*');
     expect(readCssBlock(consoleCss, '.console-card')).toContain('height: 54px');
     expect(readCssBlock(detachedCardCss, '.detached-card-stage')).toContain('background: transparent');

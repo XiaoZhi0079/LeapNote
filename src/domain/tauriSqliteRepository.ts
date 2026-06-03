@@ -130,12 +130,26 @@ export class TauriSqliteRepository implements NoteHelperRepository {
   private mergeDetachedCardState(state: NoteHelperState, current: NoteHelperState, cardId: string): NoteHelperState {
     const nextCard = state.cards.find((card) => card.id === cardId);
     if (!nextCard) return current;
-    const hasCurrentCard = current.cards.some((card) => card.id === cardId);
+    const currentCard = current.cards.find((card) => card.id === cardId);
     return {
       ...current,
-      cards: hasCurrentCard
-        ? current.cards.map((card) => (card.id === cardId ? this.mergeConsoleOwnedCard(nextCard, card) : card))
+      cards: currentCard
+        ? current.cards.map((card) =>
+            card.id === cardId ? this.mergeDetachedCardWindowState(nextCard, currentCard) : card
+          )
         : [...current.cards, nextCard]
+    };
+  }
+
+  private mergeDetachedCardWindowState(detachedCard: Card, currentCard: Card): Card {
+    const nextCard = this.mergeConsoleOwnedCard(detachedCard, currentCard);
+    if ((currentCard.placement ?? 'slot') !== 'slot') return nextCard;
+
+    const { detachedPosition: _detachedPosition, ...cardWithoutDetachedPosition } = nextCard;
+    return {
+      ...cardWithoutDetachedPosition,
+      placement: 'slot',
+      sortOrder: currentCard.sortOrder
     };
   }
 

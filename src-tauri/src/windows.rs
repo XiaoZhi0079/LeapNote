@@ -1,10 +1,30 @@
+use serde::Serialize;
+use std::{
+    thread,
+    time::{Duration, Instant},
+};
 use tauri::{
-    AppHandle, LogicalSize, Manager, PhysicalPosition, Position, Size, WebviewUrl, WebviewWindow,
-    WebviewWindowBuilder,
+    AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Position, Size, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder,
 };
 
 const DETACHED_CARD_WIDTH: f64 = 292.0;
 const DETACHED_CARD_HEIGHT: f64 = 54.0;
+const DETACHED_CARD_DRAG_MOVE_EVENT: &str = "notehelper:detached-card-drag-move";
+const DETACHED_CARD_DROP_EVENT: &str = "notehelper:detached-card-drop";
+const DETACHED_CARD_DRAG_EVENT_INTERVAL_MS: u64 = 48;
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DetachedCardDragPayload {
+    card_id: String,
+    screen_x: i32,
+    screen_y: i32,
+    left: i32,
+    top: i32,
+    width: i32,
+    height: i32,
+}
 
 pub fn prepare_native_window(window: &WebviewWindow) {
     let _ = window.set_shadow(false);
@@ -76,7 +96,8 @@ fn create_window(
                 .map_err(|error| error.to_string())?;
         }
     }
-    if !visible {
+    let build_hidden = kind == "detached-card" || !visible;
+    if build_hidden {
         builder = builder.visible(false);
     }
 
@@ -86,11 +107,14 @@ fn create_window(
         if let Some((x, y)) = position {
             set_window_physical_position(&window, x, y)?;
         }
+        prepare_native_window(&window);
         if visible {
             window.show().map_err(|error| error.to_string())?;
+            window.set_focus().map_err(|error| error.to_string())?;
         }
+    } else {
+        prepare_native_window(&window);
     }
-    prepare_native_window(&window);
 
     Ok(window)
 }
@@ -137,6 +161,88 @@ pub fn move_detached_card(app: &AppHandle, card_id: &str, x: i32, y: i32) -> Res
     set_window_physical_position(&window, x, y)
 }
 
+pub fn start_detached_card_native_drag(
+    app: AppHandle,
+    card_id: String,
+    pointer_offset_x: i32,
+    pointer_offset_y: i32,
+    width: i32,
+    height: i32,
+    restore_always_on_top: bool,
+) -> Result<(), String> {
+    let label = format!("detached-card-{card_id}");
+    let window = app
+        .get_webview_window(&label)
+        .ok_or_else(|| format!("window not found: {label}"))?;
+    enforce_detached_card_size(&window)?;
+    window
+        .set_always_on_top(true)
+        .map_err(|error| error.to_string())?;
+    if let Some((cursor_x, cursor_y)) = read_cursor_position() {
+        set_window_physical_position(
+            &window,
+            cursor_x - pointer_offset_x,
+            cursor_y - pointer_offset_y,
+        )?;
+    }
+    window.show().map_err(|error| error.to_string())?;
+    window.set_focus().map_err(|error| error.to_string())?;
+    let native_window_handle = get_native_window_handle(&window)?;
+
+    thread::spawn(move || {
+        let mut last_position: Option<(i32, i32)> = None;
+        let mut last_emitted_at =
+            Instant::now() - Duration::from_millis(DETACHED_CARD_DRAG_EVENT_INTERVAL_MS);
+        loop {
+            let Some((cursor_x, cursor_y)) = read_cursor_position() else {
+                thread::sleep(Duration::from_millis(16));
+                continue;
+            };
+            let left = cursor_x - pointer_offset_x;
+            let top = cursor_y - pointer_offset_y;
+            if last_position != Some((left, top)) {
+                let _ = move_window_physical_position_fast(native_window_handle, left, top);
+                let now = Instant::now();
+                if now.duration_since(last_emitted_at)
+                    >= Duration::from_millis(DETACHED_CARD_DRAG_EVENT_INTERVAL_MS)
+                {
+                    let payload = DetachedCardDragPayload {
+                        card_id: card_id.clone(),
+                        screen_x: cursor_x,
+                        screen_y: cursor_y,
+                        left,
+                        top,
+                        width,
+                        height,
+                    };
+                    let _ = app.emit_to("main", DETACHED_CARD_DRAG_MOVE_EVENT, payload);
+                    last_emitted_at = now;
+                }
+                last_position = Some((left, top));
+            }
+
+            if !is_left_mouse_button_down() {
+                let payload = DetachedCardDragPayload {
+                    card_id: card_id.clone(),
+                    screen_x: cursor_x,
+                    screen_y: cursor_y,
+                    left,
+                    top,
+                    width,
+                    height,
+                };
+                let _ = app.emit_to("main", DETACHED_CARD_DROP_EVENT, payload);
+                let _ = set_native_always_on_top(native_window_handle, restore_always_on_top);
+                break;
+            }
+
+            thread::sleep(Duration::from_millis(16));
+        }
+    });
+
+    Ok(())
+}
+
 pub fn close_detached_card(app: &AppHandle, card_id: &str) -> Result<(), String> {
     let label = format!("detached-card-{card_id}");
     if let Some(window) = app.get_webview_window(&label) {
@@ -166,6 +272,93 @@ fn set_window_physical_position(window: &WebviewWindow, x: i32, y: i32) -> Resul
     window
         .set_position(Position::Physical(PhysicalPosition::new(x, y)))
         .map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "windows")]
+type NativeWindowHandle = isize;
+
+#[cfg(not(target_os = "windows"))]
+type NativeWindowHandle = ();
+
+#[cfg(target_os = "windows")]
+fn get_native_window_handle(window: &WebviewWindow) -> Result<NativeWindowHandle, String> {
+    let hwnd = window.hwnd().map_err(|error| error.to_string())?;
+    Ok(hwnd.0 as isize)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn get_native_window_handle(_window: &WebviewWindow) -> Result<NativeWindowHandle, String> {
+    Err("native detached-card drag is only supported on Windows".to_string())
+}
+
+#[cfg(target_os = "windows")]
+fn hwnd_from_native_handle(handle: NativeWindowHandle) -> windows::Win32::Foundation::HWND {
+    windows::Win32::Foundation::HWND(handle as *mut std::ffi::c_void)
+}
+
+#[cfg(target_os = "windows")]
+fn move_window_physical_position_fast(
+    handle: NativeWindowHandle,
+    x: i32,
+    y: i32,
+) -> Result<(), String> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
+    };
+
+    let hwnd = hwnd_from_native_handle(handle);
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            None,
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+    }
+    .map_err(|error| error.to_string())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn move_window_physical_position_fast(
+    _handle: NativeWindowHandle,
+    _x: i32,
+    _y: i32,
+) -> Result<(), String> {
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn set_native_always_on_top(handle: NativeWindowHandle, enabled: bool) -> Result<(), String> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SetWindowPos, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    };
+
+    let hwnd = hwnd_from_native_handle(handle);
+    let insert_after = if enabled {
+        Some(HWND_TOPMOST)
+    } else {
+        Some(HWND_NOTOPMOST)
+    };
+    unsafe {
+        SetWindowPos(
+            hwnd,
+            insert_after,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+    }
+    .map_err(|error| error.to_string())
+}
+
+#[cfg(not(target_os = "windows"))]
+fn set_native_always_on_top(_handle: NativeWindowHandle, _enabled: bool) -> Result<(), String> {
+    Ok(())
 }
 
 fn enforce_detached_card_size(window: &WebviewWindow) -> Result<(), String> {
@@ -218,3 +411,29 @@ fn apply_native_rounding(window: &WebviewWindow) {
 
 #[cfg(not(target_os = "windows"))]
 fn apply_native_rounding(_window: &WebviewWindow) {}
+
+#[cfg(target_os = "windows")]
+fn read_cursor_position() -> Option<(i32, i32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+
+    let mut point = POINT::default();
+    unsafe { GetCursorPos(&mut point).ok().map(|_| (point.x, point.y)) }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn read_cursor_position() -> Option<(i32, i32)> {
+    None
+}
+
+#[cfg(target_os = "windows")]
+fn is_left_mouse_button_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+
+    unsafe { (GetAsyncKeyState(VK_LBUTTON.0 as i32) & 0x8000u16 as i16) != 0 }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn is_left_mouse_button_down() -> bool {
+    false
+}

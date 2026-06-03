@@ -6,6 +6,7 @@ import {
   closeCurrentWindow,
   emitDetachedCardDragMove,
   emitDetachedCardDrop,
+  emitDetachedCardReady,
   emitDetachedCardRecall,
   getCurrentWindowOuterPosition,
   getCursorScreenPosition,
@@ -14,7 +15,8 @@ import {
   onDetachedCardDockConfirm,
   openBoard,
   openConsole,
-  setAlwaysOnTop
+  setAlwaysOnTop,
+  startDetachedCardNativeDrag
 } from '../../app/windowBridge';
 import { getCurrentStageText, getTrackedStagePathText } from '../../domain/selectors';
 import type { ColorStatus } from '../../domain/types';
@@ -31,6 +33,8 @@ type DragState = {
   pointerId: number;
   offsetX: number;
   offsetY: number;
+  restoreAlwaysOnTop: boolean;
+  isNativeLoopActive: boolean;
 };
 
 const getDraggedCardRect = (cursor: { x: number; y: number }, dragState: DragState, element: HTMLElement) => {
@@ -43,17 +47,36 @@ const getDraggedCardRect = (cursor: { x: number; y: number }, dragState: DragSta
   };
 };
 
+const restoreAlwaysOnTop = async (enabled: boolean) => {
+  try {
+    await setAlwaysOnTop(enabled);
+  } catch {
+    // The drag has already ended; avoid leaving pointer handling in a failed state.
+  }
+};
+
 export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
   const { state, isLoaded, flushStateAction, updateCardAction, updateDetachedCardPositionAction } = useNoteHelperStore();
-  const [isPinned, setIsPinned] = useState(false);
+  const [isPinned, setIsPinned] = useState(true);
   const [isColorPaletteOpen, setIsColorPaletteOpen] = useState(false);
   const dragStateRef = useRef<DragState | null>(null);
-  const moveLoopRef = useRef<{ element: HTMLElement | null; isRunning: boolean; hasPendingMove: boolean }>({
+  const moveLoopRef = useRef<{
+    element: HTMLElement | null;
+    isRunning: boolean;
+    hasPendingMove: boolean;
+    frameId: number | null;
+  }>({
     element: null,
     isRunning: false,
-    hasPendingMove: false
+    hasPendingMove: false,
+    frameId: null
   });
   const card = state.cards.find((item) => item.id === cardId);
+
+  useEffect(() => {
+    if (!card || !isLoaded) return;
+    void Promise.resolve(emitDetachedCardReady({ cardId })).catch(() => undefined);
+  }, [card, cardId, isLoaded]);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -61,9 +84,7 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
 
     void onDetachedCardDockConfirm((payload) => {
       if (payload.cardId !== cardId) return;
-      void flushStateAction()
-        .then(() => closeCurrentWindow())
-        .catch(() => undefined);
+      void Promise.resolve(closeCurrentWindow()).catch(() => undefined);
     }).then((nextUnlisten) => {
       if (disposed) {
         nextUnlisten();
@@ -76,7 +97,7 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
       disposed = true;
       unlisten?.();
     };
-  }, [cardId, flushStateAction]);
+  }, [cardId]);
 
   if (!card && !isLoaded) return <main className="detached-card-stage">正在加载卡片...</main>;
   if (!card) return <main className="detached-card-stage">未找到卡片</main>;
@@ -131,8 +152,24 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
       dragStateRef.current = {
         pointerId,
         offsetX: cursor.x - windowPosition.x,
-        offsetY: cursor.y - windowPosition.y
+        offsetY: cursor.y - windowPosition.y,
+        restoreAlwaysOnTop: isPinned,
+        isNativeLoopActive: false
       };
+      await setAlwaysOnTop(true);
+      const bounds = element.getBoundingClientRect();
+      const nativeDragStarted = await startDetachedCardNativeDrag({
+        cardId,
+        pointerOffsetX: cursor.x - windowPosition.x,
+        pointerOffsetY: cursor.y - windowPosition.y,
+        width: bounds.width || 292,
+        height: bounds.height || 54,
+        restoreAlwaysOnTop: isPinned
+      });
+      const activeDragState = dragStateRef.current;
+      if (activeDragState?.pointerId === pointerId && nativeDragStarted) {
+        dragStateRef.current = { ...activeDragState, isNativeLoopActive: true };
+      }
     } catch {
       releasePointerCapture(element, pointerId);
       dragStateRef.current = null;
@@ -141,6 +178,7 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
 
   const runPendingMoveLoop = async () => {
     const loop = moveLoopRef.current;
+    loop.frameId = null;
     if (loop.isRunning) {
       loop.hasPendingMove = true;
       return;
@@ -188,8 +226,15 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
   const moveDrag = (event: React.PointerEvent<HTMLElement>) => {
     const dragState = dragStateRef.current;
     if (!dragState || dragState.pointerId !== event.pointerId) return;
-    moveLoopRef.current.element = event.currentTarget;
-    void runPendingMoveLoop();
+    if (dragState.isNativeLoopActive) return;
+    const loop = moveLoopRef.current;
+    loop.element = event.currentTarget;
+    loop.hasPendingMove = true;
+    if (loop.isRunning || loop.frameId !== null) return;
+
+    loop.frameId = window.setTimeout(() => {
+      void runPendingMoveLoop();
+    }, 16);
   };
 
   const finishDrag = async (event: React.PointerEvent<HTMLElement>) => {
@@ -200,6 +245,11 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
 
     releasePointerCapture(element, pointerId);
     dragStateRef.current = null;
+    if (moveLoopRef.current.frameId !== null) {
+      window.clearTimeout(moveLoopRef.current.frameId);
+      moveLoopRef.current.frameId = null;
+    }
+    if (dragState.isNativeLoopActive) return;
 
     try {
       const cursor = await getCursorScreenPosition();
@@ -218,6 +268,8 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
       });
     } catch {
       return;
+    } finally {
+      await restoreAlwaysOnTop(dragState.restoreAlwaysOnTop);
     }
   };
 
@@ -227,6 +279,12 @@ export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
 
     releasePointerCapture(event.currentTarget, event.pointerId);
     dragStateRef.current = null;
+    if (moveLoopRef.current.frameId !== null) {
+      window.clearTimeout(moveLoopRef.current.frameId);
+      moveLoopRef.current.frameId = null;
+    }
+    if (dragState.isNativeLoopActive) return;
+    void restoreAlwaysOnTop(dragState.restoreAlwaysOnTop);
   };
 
   return (

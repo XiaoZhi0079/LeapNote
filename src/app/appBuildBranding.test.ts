@@ -15,6 +15,7 @@ describe('app build branding', () => {
     const cargoToml = readProjectFile('src-tauri/Cargo.toml');
     const cargoMain = readProjectFile('src-tauri/src/main.rs');
     const traySource = readProjectFile('src-tauri/src/tray.rs');
+    const viteConfig = readProjectFile('vite.config.ts');
 
     expect(tauriConfig.productName).toBe('Leapnote');
     expect(tauriConfig.identifier).toBe('com.leapnote.desktop');
@@ -26,5 +27,6 @@ describe('app build branding', () => {
     expect(cargoToml).toContain('path = "src/main.rs"');
     expect(cargoMain).toContain('leapnote_lib::run()');
     expect(traySource).not.toContain('NoteHelper');
+    expect(viteConfig).toContain("base: './'");
   });
 });

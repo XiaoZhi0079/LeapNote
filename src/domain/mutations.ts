@@ -207,6 +207,26 @@ export const updateDetachedCardPosition = (
   )
 });
 
+export const redetachCard = (
+  state: NoteHelperState,
+  cardId: string,
+  detachedPosition: DetachedPosition,
+  now: string
+): NoteHelperState => ({
+  ...state,
+  cards: state.cards.map((card) =>
+    card.id === cardId && card.sync.deletedAt === null
+      ? {
+          ...card,
+          placement: 'detached',
+          detachedPosition,
+          updatedAt: now,
+          sync: touchSync(card.sync, now)
+        }
+      : card
+  )
+});
+
 export const normalizeDetachedCardVisibility = (state: NoteHelperState): NoteHelperState => ({
   ...state,
   cards: state.cards.map((card) =>
