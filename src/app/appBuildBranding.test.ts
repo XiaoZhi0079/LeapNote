@@ -9,6 +9,7 @@ describe('app build branding', () => {
     const tauriConfig = JSON.parse(readProjectFile('src-tauri/tauri.conf.json')) as {
       productName: string;
       identifier: string;
+      bundle: { active: boolean };
       app: { windows: Array<{ title?: string }> };
     };
     const packageJson = JSON.parse(readProjectFile('package.json')) as { name: string };
@@ -19,6 +20,7 @@ describe('app build branding', () => {
 
     expect(tauriConfig.productName).toBe('LeapNote');
     expect(tauriConfig.identifier).toBe('com.leapnote.desktop');
+    expect(tauriConfig.bundle.active).toBe(true);
     expect(tauriConfig.app.windows[0].title).toBe('跃签');
     expect(packageJson.name).toBe('leapnote');
     expect(cargoToml).toContain('name = "leapnote"');
@@ -28,5 +30,17 @@ describe('app build branding', () => {
     expect(cargoMain).toContain('leapnote_lib::run()');
     expect(traySource).not.toContain('NoteHelper');
     expect(viteConfig).toContain("base: './'");
+  });
+
+  test('defines a GitHub release workflow that builds downloadable Windows artifacts', () => {
+    const workflowPath = '.github/workflows/release.yml';
+    const workflow = readProjectFile(workflowPath);
+
+    expect(workflow).toContain('windows-latest');
+    expect(workflow).toContain('npm ci');
+    expect(workflow).toContain('npm test');
+    expect(workflow).toContain('npm run build');
+    expect(workflow).toContain('tauri-apps/tauri-action');
+    expect(workflow).toContain('tagName: ${{ github.ref_name }}');
   });
 });
