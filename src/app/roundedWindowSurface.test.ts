@@ -81,13 +81,13 @@ describe('rounded Tauri window surface', () => {
     expect(consoleCss).not.toContain('.trash-dialog');
     expect(readCssBlock(consoleCss, '.console-body')).toContain('min-height: 0');
     expect(readCssBlock(consoleCss, '.card-list')).toContain('overflow-y: auto');
-    expect(readCssBlock(consoleCss, '.console-card-actions')).toContain('align-self: center');
+    expect(readCssBlock(consoleCss, '.console-card-actions')).toContain('position: absolute');
     expect(readCssBlock(consoleCss, '.console-card-actions')).toContain('align-items: center');
     expect(readCssBlock(consoleCss, '.console-card-actions button')).toContain('display: flex');
     expect(readCssBlock(consoleCss, '.console-card-actions button')).toContain('align-items: center');
     expect(readCssBlock(consoleCss, '.console-card-actions button')).toContain('justify-content: center');
     expect(readCssBlock(consoleCss, '.card-color-palette')).toContain('z-index: 80');
-    expect(readCssBlock(consoleCss, '.console-card-actions .card-color-swatch')).toContain(
+    expect(readCssBlock(consoleCss, '.card-color-palette .card-color-swatch')).toContain(
       'background: var(--swatch-color)'
     );
     expect(readCssBlock(consoleCss, '.console-card.is-dragging-origin')).not.toContain('visibility: hidden');

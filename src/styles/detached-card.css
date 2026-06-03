@@ -23,11 +23,17 @@
 
 .detached-card .console-card-actions {
   opacity: 1;
-  transform: translateX(0);
+  pointer-events: auto;
+  transform: translate(0, -50%);
+}
+
+.detached-card .console-card-text {
+  padding-right: 112px;
 }
 
 .detached-card .detached-card-color-palette {
   top: 7px;
+  left: auto;
   right: 84px;
   z-index: 120;
   background: rgba(255, 255, 255, 0.98);

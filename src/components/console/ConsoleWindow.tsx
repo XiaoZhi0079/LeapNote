@@ -1,4 +1,4 @@
-import { ArrowLeft, CheckCircle2, ClipboardCheck, Palette, PanelTopOpen, Pencil, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, ClipboardCheck, PanelTopOpen, Pencil, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { openBoardAfterStateFlush } from '../../app/openBoardAfterStateFlush';
 import { useNoteHelperStore } from '../../app/NoteHelperStore';
@@ -523,6 +523,9 @@ export const ConsoleWindow = () => {
     if (
       event.button > 0 ||
       (event.target as HTMLElement).closest('.console-card-actions') ||
+      (event.target as HTMLElement).closest('.console-card-actions-hitbox') ||
+      (event.target as HTMLElement).closest('.card-color-dot') ||
+      (event.target as HTMLElement).closest('.card-color-palette') ||
       (event.target as HTMLElement).closest('.inline-card-edit-form')
     ) {
       return;
@@ -1240,7 +1243,32 @@ export const ConsoleWindow = () => {
                     onPointerUp={finishCardDrag}
                     onPointerCancel={cancelCardDrag}
                   >
-                    <span className={`status-dot status-${card.colorStatus}`} />
+                    <button
+                      aria-label="选择卡片颜色"
+                      aria-expanded={openColorPaletteCardId === card.id}
+                      className={`status-dot status-${card.colorStatus} card-color-dot`}
+                      title="选择卡片颜色"
+                      type="button"
+                      onPointerDown={(event) => event.stopPropagation()}
+                      onClick={() =>
+                        setOpenColorPaletteCardId((currentCardId) => (currentCardId === card.id ? null : card.id))
+                      }
+                    />
+                    {openColorPaletteCardId === card.id && (
+                      <div className="card-color-palette" aria-label="卡片颜色">
+                        {CARD_COLOR_OPTIONS.map((option) => (
+                          <button
+                            aria-label={`卡片颜色：${option.label}`}
+                            className={`card-color-swatch card-color-swatch-${option.status} ${
+                              card.colorStatus === option.status ? 'is-active' : ''
+                            }`}
+                            key={option.status}
+                            type="button"
+                            onClick={() => chooseCardColor(card, option.status)}
+                          />
+                        ))}
+                      </div>
+                    )}
                     {isEditingThisCard ? (
                       <form
                         className="inline-card-edit-form"
@@ -1283,44 +1311,21 @@ export const ConsoleWindow = () => {
                             {trackedStagePath ? ` · 追踪链路：${trackedStagePath}` : ''}
                           </span>
                         </button>
-                        <div className="console-card-actions">
-                          <button aria-label="修改目标" type="button" onClick={() => editCardFromDoubleClick(card.id)}>
-                            <Pencil size={15} />
-                          </button>
-                          <button
-                            aria-label="选择卡片颜色"
-                            aria-expanded={openColorPaletteCardId === card.id}
-                            type="button"
-                            onClick={() =>
-                              setOpenColorPaletteCardId((currentCardId) => (currentCardId === card.id ? null : card.id))
-                            }
-                          >
-                            <Palette size={15} />
-                          </button>
-                          {openColorPaletteCardId === card.id && (
-                            <div className="card-color-palette" aria-label="卡片颜色">
-                              {CARD_COLOR_OPTIONS.map((option) => (
-                                <button
-                                  aria-label={`卡片颜色：${option.label}`}
-                                  className={`card-color-swatch card-color-swatch-${option.status} ${
-                                    card.colorStatus === option.status ? 'is-active' : ''
-                                  }`}
-                                  key={option.status}
-                                  type="button"
-                                  onClick={() => chooseCardColor(card, option.status)}
-                                />
-                              ))}
-                            </div>
-                          )}
-                          <button aria-label="标记完成" type="button" onClick={() => completeCardAction(card.id)}>
-                            <CheckCircle2 size={16} />
-                          </button>
-                          <button aria-label="打开画板" type="button" onClick={() => void openBoardFromCard(card.id)}>
-                            <PanelTopOpen size={16} />
-                          </button>
-                          <button aria-label="删除卡片" type="button" onClick={() => trashCardAction(card.id)}>
-                            <Trash2 size={16} />
-                          </button>
+                        <div className="console-card-actions-hitbox">
+                          <div className="console-card-actions">
+                            <button aria-label="修改目标" type="button" onClick={() => editCardFromDoubleClick(card.id)}>
+                              <Pencil size={15} />
+                            </button>
+                            <button aria-label="打开画板" type="button" onClick={() => void openBoardFromCard(card.id)}>
+                              <PanelTopOpen size={16} />
+                            </button>
+                            <button aria-label="标记完成" type="button" onClick={() => completeCardAction(card.id)}>
+                              <CheckCircle2 size={16} />
+                            </button>
+                            <button aria-label="删除卡片" type="button" onClick={() => trashCardAction(card.id)}>
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
                         </div>
                       </>
                     )}

@@ -1338,6 +1338,30 @@ describe('ConsoleWindow', () => {
     expect(secondCard).toHaveClass('card-color-active');
   });
 
+  test('uses the status dot as the color entry and keeps card actions to primary commands', async () => {
+    await renderConsoleWithState({
+      cards: [cardFixture('card_1', '颜色入口移到状态点', 'slot', 1000)],
+      nodes: [],
+      edges: []
+    });
+
+    const card = screen.getByRole('button', { name: /颜色入口移到状态点/ }).closest('article') as HTMLElement;
+    const colorButton = within(card).getByRole('button', { name: '选择卡片颜色' });
+    expect(colorButton).toHaveClass('status-dot');
+
+    const actions = card.querySelector('.console-card-actions') as HTMLElement;
+    expect(within(actions).queryByRole('button', { name: '选择卡片颜色' })).not.toBeInTheDocument();
+    expect(within(actions).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
+      '修改目标',
+      '打开画板',
+      '标记完成',
+      '删除卡片'
+    ]);
+
+    await userEvent.click(colorButton);
+    expect(within(card).getByRole('button', { name: '卡片颜色：红色' })).toBeInTheDocument();
+  });
+
   test('keeps a threshold-crossed drag in the dock when pointer dragging is cancelled before drop', async () => {
     localStorage.clear();
     const open = vi.spyOn(window, 'open').mockReturnValue(null);

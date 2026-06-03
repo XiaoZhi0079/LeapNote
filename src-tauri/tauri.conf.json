@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Leapnote",
+  "productName": "LeapNote",
   "version": "0.1.0",
   "identifier": "com.leapnote.desktop",
   "build": {

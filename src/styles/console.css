@@ -250,7 +250,7 @@
   --card-muted-color: rgba(23, 49, 48, 0.68);
   --card-action-color: #0f766e;
   display: grid;
-  grid-template-columns: 10px minmax(0, 1fr) auto;
+  grid-template-columns: 10px minmax(0, 1fr);
   align-items: center;
   gap: 9px;
   height: 54px;
@@ -351,7 +351,7 @@
 
 .inline-card-edit-form {
   display: grid;
-  grid-column: 2 / 4;
+  grid-column: 2 / 3;
   grid-template-columns: minmax(0, 1fr) 26px 26px;
   align-items: center;
   gap: 6px;
@@ -404,12 +404,16 @@
 }
 
 .console-card-text {
+  grid-column: 2 / 3;
+  box-sizing: border-box;
+  width: 100%;
   min-width: 0;
   padding: 0;
   cursor: inherit;
   text-align: left;
   background: transparent;
   border: 0;
+  transition: padding-right 140ms ease;
 }
 
 .console-card-text strong,
@@ -433,21 +437,43 @@
 }
 
 .console-card-actions {
-  align-self: center;
+  position: absolute;
+  top: 50%;
+  right: 0;
   display: flex;
   align-items: center;
   gap: 4px;
+  padding: 3px;
   opacity: 0;
-  transform: translateX(4px);
+  pointer-events: none;
+  transform: translate(4px, -50%);
   transition:
     opacity 150ms ease,
     transform 150ms ease;
 }
 
-.console-card:hover .console-card-actions,
-.console-card:focus-within .console-card-actions {
+.console-card-actions-hitbox {
+  position: absolute;
+  top: 0;
+  right: 6px;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 112px;
+}
+
+.console-card-actions-hitbox:hover .console-card-actions,
+.console-card-actions-hitbox:focus-within .console-card-actions {
   opacity: 1;
-  transform: translateX(0);
+  pointer-events: auto;
+  transform: translate(0, -50%);
+}
+
+.console-card:has(.console-card-actions-hitbox:hover) .console-card-text,
+.console-card:has(.console-card-actions-hitbox:focus-within) .console-card-text {
+  padding-right: 108px;
 }
 
 .console-card-actions button {
@@ -459,7 +485,6 @@
   height: 22px;
   line-height: 0;
   color: var(--card-action-color);
-  background: rgba(255, 255, 255, 0.72);
   border: 0;
   border-radius: 7px;
 }
@@ -468,10 +493,24 @@
   display: block;
 }
 
+.card-color-dot {
+  justify-self: center;
+  padding: 0;
+  cursor: pointer;
+  border: 0;
+  appearance: none;
+}
+
+.card-color-dot:hover,
+.card-color-dot:focus-visible {
+  outline: 0;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.68);
+}
+
 .card-color-palette {
   position: absolute;
   top: 30px;
-  right: 52px;
+  left: 18px;
   z-index: 80;
   display: flex;
   gap: 5px;
@@ -482,7 +521,7 @@
   box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
 }
 
-.console-card-actions .card-color-swatch {
+.card-color-palette .card-color-swatch {
   background: var(--swatch-color);
   flex: 0 0 18px;
   width: 18px;
@@ -493,7 +532,7 @@
   box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.12);
 }
 
-.console-card-actions .card-color-swatch.is-active {
+.card-color-palette .card-color-swatch.is-active {
   box-shadow:
     0 0 0 1px rgba(15, 23, 42, 0.22),
     0 0 0 4px rgba(15, 118, 110, 0.2);
