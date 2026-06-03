@@ -5,15 +5,22 @@ import { describe, expect, test } from 'vitest';
 const readProjectFile = (path: string) => readFileSync(join(process.cwd(), path), 'utf8');
 
 const readCssBlock = (css: string, selector: string) => {
+  const normalizedCss = css.replace(/\r\n?/g, '\n');
   const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const matches = [...css.matchAll(new RegExp(`^${escapedSelector} \\{`, 'gm'))];
+  const matches = [...normalizedCss.matchAll(new RegExp(`^${escapedSelector} \\{`, 'gm'))];
   const start = matches.at(-1)?.index ?? -1;
   if (start < 0) return '';
-  const end = css.indexOf('\n}', start);
-  return end < 0 ? '' : css.slice(start, end);
+  const end = normalizedCss.indexOf('\n}', start);
+  return end < 0 ? '' : normalizedCss.slice(start, end);
 };
 
 describe('console styles', () => {
+  test('reads multiline selector blocks with CRLF line endings', () => {
+    const css = '.first,\r\n.second {\r\n  pointer-events: auto;\r\n}\r\n';
+
+    expect(readCssBlock(css, '.first,\n.second')).toContain('pointer-events: auto');
+  });
+
   test('lets card text use the action button space until the actions are visible', () => {
     const consoleCss = readProjectFile('src/styles/console.css');
 
