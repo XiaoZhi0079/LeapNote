@@ -6,7 +6,7 @@ import type {
   CardStatus,
   ColorStatus,
   DetachedPosition,
-  NoteHelperState,
+  LeapNoteState,
   StageCardBlock,
   SyncMeta
 } from './types';
@@ -70,8 +70,8 @@ const nextCardSortOrder = (cards: Card[]): number =>
     : Math.max(...cards.map((card, index) => cardSortOrder(card, index))) + sortOrderStep;
 
 const retentionMs = 30 * 24 * 60 * 60 * 1000;
-const boardScenes = (state: NoteHelperState): BoardScene[] => state.boardScenes ?? [];
-const stageBlocks = (state: NoteHelperState): StageCardBlock[] => state.stageBlocks ?? [];
+const boardScenes = (state: LeapNoteState): BoardScene[] => state.boardScenes ?? [];
+const stageBlocks = (state: LeapNoteState): StageCardBlock[] => state.stageBlocks ?? [];
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object';
 
 const sceneHasNestedDeleteSnapshotHistory = (sceneJson: unknown): boolean => {
@@ -111,10 +111,10 @@ const normalizeBoardSceneHistory = (sceneJson: unknown): unknown => {
   return changed || wasLimited ? { ...sceneJson, history: limitedHistory } : sceneJson;
 };
 
-export const hasNestedBoardSceneHistory = (state: NoteHelperState): boolean =>
+export const hasNestedBoardSceneHistory = (state: LeapNoteState): boolean =>
   boardScenes(state).some((scene) => sceneHasNestedDeleteSnapshotHistory(scene.sceneJson));
 
-export const hasBoardSceneHistoryRequiringNormalization = (state: NoteHelperState): boolean =>
+export const hasBoardSceneHistoryRequiringNormalization = (state: LeapNoteState): boolean =>
   boardScenes(state).some((scene) => sceneHistoryRequiresNormalization(scene.sceneJson));
 
 export type CreateCardInput = {
@@ -126,7 +126,7 @@ export type CreateCardInput = {
   colorStatus?: ColorStatus;
 };
 
-export const createCard = (state: NoteHelperState, input: CreateCardInput): NoteHelperState => {
+export const createCard = (state: LeapNoteState, input: CreateCardInput): LeapNoteState => {
   const card: Card = {
     id: input.id,
     title: input.title.trim(),
@@ -146,12 +146,12 @@ export const createCard = (state: NoteHelperState, input: CreateCardInput): Note
 };
 
 export const updateCard = (
-  state: NoteHelperState,
+  state: LeapNoteState,
   cardId: string,
   input: Partial<Pick<Card, 'title' | 'goal' | 'status' | 'colorStatus' | 'currentNodeId' | 'currentStageBlockId'>> & {
     now: string;
   }
-): NoteHelperState => ({
+): LeapNoteState => ({
   ...state,
   cards: state.cards.map((card) =>
     card.id === cardId
@@ -168,11 +168,11 @@ export const updateCard = (
 });
 
 export const detachCard = (
-  state: NoteHelperState,
+  state: LeapNoteState,
   cardId: string,
   now: string,
   detachedPosition?: DetachedPosition
-): NoteHelperState => ({
+): LeapNoteState => ({
   ...state,
   cards: state.cards.map((card) =>
     card.id === cardId
@@ -188,11 +188,11 @@ export const detachCard = (
 });
 
 export const updateDetachedCardPosition = (
-  state: NoteHelperState,
+  state: LeapNoteState,
   cardId: string,
   detachedPosition: DetachedPosition,
   now: string
-): NoteHelperState => ({
+): LeapNoteState => ({
   ...state,
   cards: state.cards.map((card) =>
     card.id === cardId && card.sync.deletedAt === null
@@ -208,11 +208,11 @@ export const updateDetachedCardPosition = (
 });
 
 export const redetachCard = (
-  state: NoteHelperState,
+  state: LeapNoteState,
   cardId: string,
   detachedPosition: DetachedPosition,
   now: string
-): NoteHelperState => ({
+): LeapNoteState => ({
   ...state,
   cards: state.cards.map((card) =>
     card.id === cardId && card.sync.deletedAt === null
@@ -227,7 +227,7 @@ export const redetachCard = (
   )
 });
 
-export const normalizeDetachedCardVisibility = (state: NoteHelperState): NoteHelperState => ({
+export const normalizeDetachedCardVisibility = (state: LeapNoteState): LeapNoteState => ({
   ...state,
   cards: state.cards.map((card) =>
     card.sync.deletedAt === null && cardPlacement(card) === 'detached' && !card.detachedPosition
@@ -239,7 +239,7 @@ export const normalizeDetachedCardVisibility = (state: NoteHelperState): NoteHel
   )
 });
 
-export const normalizeNoteHelperState = (state: NoteHelperState): NoteHelperState => ({
+export const normalizeLeapNoteState = (state: LeapNoteState): LeapNoteState => ({
   ...state,
   boardScenes: boardScenes(state).map((scene) => ({
     ...scene,
@@ -253,11 +253,11 @@ export const normalizeNoteHelperState = (state: NoteHelperState): NoteHelperStat
 });
 
 export const dockCardAt = (
-  state: NoteHelperState,
+  state: LeapNoteState,
   cardId: string,
   insertIndex: number,
   now: string
-): NoteHelperState => {
+): LeapNoteState => {
   const targetCard = state.cards.find((card) => card.id === cardId);
   if (!targetCard || targetCard.sync.deletedAt !== null) return state;
 
@@ -292,7 +292,7 @@ export const dockCardAt = (
   };
 };
 
-export const searchCards = (state: NoteHelperState, query: string): Card[] => {
+export const searchCards = (state: LeapNoteState, query: string): Card[] => {
   const normalized = query.trim().toLowerCase();
   const activeCards = state.cards.filter((card) => card.sync.deletedAt === null && card.status !== 'completed');
   if (!normalized) return activeCards;
@@ -301,7 +301,7 @@ export const searchCards = (state: NoteHelperState, query: string): Card[] => {
   );
 };
 
-export const completeCard = (state: NoteHelperState, cardId: string, now: string): NoteHelperState => ({
+export const completeCard = (state: LeapNoteState, cardId: string, now: string): LeapNoteState => ({
   ...state,
   cards: state.cards.map((card) =>
     card.id === cardId && card.sync.deletedAt === null
@@ -315,7 +315,7 @@ export const completeCard = (state: NoteHelperState, cardId: string, now: string
   )
 });
 
-export const restoreCompletedCard = (state: NoteHelperState, cardId: string, now: string): NoteHelperState => ({
+export const restoreCompletedCard = (state: LeapNoteState, cardId: string, now: string): LeapNoteState => ({
   ...state,
   cards: state.cards.map((card) =>
     card.id === cardId && card.sync.deletedAt === null && card.status === 'completed'
@@ -341,7 +341,7 @@ export type CreateNodeInput = {
   colorStatus?: ColorStatus;
 };
 
-export const createNode = (state: NoteHelperState, input: CreateNodeInput): NoteHelperState => {
+export const createNode = (state: LeapNoteState, input: CreateNodeInput): LeapNoteState => {
   const node: BoardNode = {
     id: input.id,
     cardId: input.cardId,
@@ -370,9 +370,9 @@ export type CreateStageCardBlockInput = {
 };
 
 export const createStageCardBlock = (
-  state: NoteHelperState,
+  state: LeapNoteState,
   input: CreateStageCardBlockInput
-): NoteHelperState => {
+): LeapNoteState => {
   const stageBlock: StageCardBlock = {
     id: input.id,
     cardId: input.cardId,
@@ -394,10 +394,10 @@ export const createStageCardBlock = (
 };
 
 export const updateStageCardBlock = (
-  state: NoteHelperState,
+  state: LeapNoteState,
   stageBlockId: string,
   input: Partial<Pick<StageCardBlock, 'title' | 'note' | 'x' | 'y' | 'colorStatus'>> & { now: string }
-): NoteHelperState => ({
+): LeapNoteState => ({
   ...state,
   stageBlocks: stageBlocks(state).map((stageBlock) =>
     stageBlock.id === stageBlockId
@@ -414,10 +414,10 @@ export const updateStageCardBlock = (
 });
 
 export const deleteStageCardBlock = (
-  state: NoteHelperState,
+  state: LeapNoteState,
   stageBlockId: string,
   now: string
-): NoteHelperState => ({
+): LeapNoteState => ({
   ...state,
   stageBlocks: stageBlocks(state).filter((stageBlock) => stageBlock.id !== stageBlockId),
   cards: state.cards.map((card) =>
@@ -433,11 +433,11 @@ export const deleteStageCardBlock = (
 });
 
 export const markCurrentStageBlock = (
-  state: NoteHelperState,
+  state: LeapNoteState,
   cardId: string,
   stageBlockId: string,
   now: string
-): NoteHelperState => {
+): LeapNoteState => {
   const stageBlock = stageBlocks(state).find(
     (item) => item.id === stageBlockId && item.cardId === cardId && item.sync.deletedAt === null
   );
@@ -449,11 +449,11 @@ export const markCurrentStageBlock = (
 };
 
 export const saveBoardScene = (
-  state: NoteHelperState,
+  state: LeapNoteState,
   cardId: string,
   sceneJson: unknown,
   now: string
-): NoteHelperState => {
+): LeapNoteState => {
   const existingScene = boardScenes(state).find((scene) => scene.cardId === cardId);
   const nextScene: BoardScene = existingScene
     ? {
@@ -478,7 +478,7 @@ export const saveBoardScene = (
 };
 
 export const restoreBoardSnapshot = (
-  state: NoteHelperState,
+  state: LeapNoteState,
   input: {
     cardId: string;
     stageBlocks: StageCardBlock[];
@@ -486,7 +486,7 @@ export const restoreBoardSnapshot = (
     sceneJson: unknown;
     now: string;
   }
-): NoteHelperState => {
+): LeapNoteState => {
   const existingScene = boardScenes(state).find((scene) => scene.cardId === input.cardId);
   const nextScene: BoardScene = existingScene
     ? {
@@ -522,10 +522,10 @@ export const restoreBoardSnapshot = (
 };
 
 export const updateNode = (
-  state: NoteHelperState,
+  state: LeapNoteState,
   nodeId: string,
   input: Partial<Pick<BoardNode, 'text' | 'x' | 'y' | 'colorStatus'>> & { now: string }
-): NoteHelperState => ({
+): LeapNoteState => ({
   ...state,
   nodes: state.nodes.map((node) =>
     node.id === nodeId
@@ -550,7 +550,7 @@ export type CreateEdgeInput = {
   colorStatus?: ColorStatus;
 };
 
-export const createEdge = (state: NoteHelperState, input: CreateEdgeInput): NoteHelperState => {
+export const createEdge = (state: LeapNoteState, input: CreateEdgeInput): LeapNoteState => {
   const edge: BoardEdge = {
     id: input.id,
     cardId: input.cardId,
@@ -567,10 +567,10 @@ export const createEdge = (state: NoteHelperState, input: CreateEdgeInput): Note
 };
 
 export const updateEdge = (
-  state: NoteHelperState,
+  state: LeapNoteState,
   edgeId: string,
   input: Partial<Pick<BoardEdge, 'label' | 'colorStatus'>> & { now: string }
-): NoteHelperState => ({
+): LeapNoteState => ({
   ...state,
   edges: state.edges.map((edge) =>
     edge.id === edgeId
@@ -585,7 +585,7 @@ export const updateEdge = (
   )
 });
 
-export const deleteNode = (state: NoteHelperState, nodeId: string, now: string): NoteHelperState => {
+export const deleteNode = (state: LeapNoteState, nodeId: string, now: string): LeapNoteState => {
   const deletedNode = state.nodes.find((node) => node.id === nodeId);
   const nextNodes = state.nodes.filter((node) => node.id !== nodeId);
   const nextEdges = state.edges.filter((edge) => edge.sourceNodeId !== nodeId && edge.targetNodeId !== nodeId);
@@ -610,23 +610,23 @@ export const deleteNode = (state: NoteHelperState, nodeId: string, now: string):
   };
 };
 
-export const deleteEdge = (state: NoteHelperState, edgeId: string): NoteHelperState => ({
+export const deleteEdge = (state: LeapNoteState, edgeId: string): LeapNoteState => ({
   ...state,
   edges: state.edges.filter((edge) => edge.id !== edgeId)
 });
 
 export const markCurrentNode = (
-  state: NoteHelperState,
+  state: LeapNoteState,
   cardId: string,
   nodeId: string,
   now: string
-): NoteHelperState =>
+): LeapNoteState =>
   updateCard(state, cardId, {
     currentNodeId: nodeId,
     now
   });
 
-export const moveCardToTrash = (state: NoteHelperState, cardId: string, now: string): NoteHelperState => ({
+export const moveCardToTrash = (state: LeapNoteState, cardId: string, now: string): LeapNoteState => ({
   ...state,
   cards: state.cards.map((card) =>
     card.id === cardId ? { ...card, updatedAt: now, sync: touchSync(card.sync, now, now) } : card
@@ -645,7 +645,7 @@ export const moveCardToTrash = (state: NoteHelperState, cardId: string, now: str
   )
 });
 
-export const restoreCard = (state: NoteHelperState, cardId: string, now: string): NoteHelperState => ({
+export const restoreCard = (state: LeapNoteState, cardId: string, now: string): LeapNoteState => ({
   ...state,
   cards: state.cards.map((card) =>
     card.id === cardId ? { ...card, updatedAt: now, sync: touchSync(card.sync, now, null) } : card
@@ -664,7 +664,7 @@ export const restoreCard = (state: NoteHelperState, cardId: string, now: string)
   )
 });
 
-export const restoreAllTrashedCards = (state: NoteHelperState, now: string): NoteHelperState => ({
+export const restoreAllTrashedCards = (state: LeapNoteState, now: string): LeapNoteState => ({
   ...state,
   cards: state.cards.map((card) =>
     card.sync.deletedAt ? { ...card, updatedAt: now, sync: touchSync(card.sync, now, null) } : card
@@ -683,7 +683,7 @@ export const restoreAllTrashedCards = (state: NoteHelperState, now: string): Not
   )
 });
 
-export const permanentlyDeleteTrashedCard = (state: NoteHelperState, cardId: string): NoteHelperState => ({
+export const permanentlyDeleteTrashedCard = (state: LeapNoteState, cardId: string): LeapNoteState => ({
   ...state,
   cards: state.cards.filter((card) => card.id !== cardId || card.sync.deletedAt === null),
   nodes: state.nodes.filter((node) => node.cardId !== cardId),
@@ -692,7 +692,7 @@ export const permanentlyDeleteTrashedCard = (state: NoteHelperState, cardId: str
   boardScenes: boardScenes(state).filter((scene) => scene.cardId !== cardId)
 });
 
-export const permanentlyDeleteAllTrashedCards = (state: NoteHelperState): NoteHelperState => {
+export const permanentlyDeleteAllTrashedCards = (state: LeapNoteState): LeapNoteState => {
   const removableCardIds = new Set(
     state.cards.filter((card) => card.sync.deletedAt !== null).map((card) => card.id)
   );
@@ -707,7 +707,7 @@ export const permanentlyDeleteAllTrashedCards = (state: NoteHelperState): NoteHe
   };
 };
 
-export const permanentlyDeleteTrashedCards = (state: NoteHelperState, now: string): NoteHelperState => {
+export const permanentlyDeleteTrashedCards = (state: LeapNoteState, now: string): LeapNoteState => {
   const nowTime = new Date(now).getTime();
   const removableCardIds = new Set(
     state.cards

@@ -15,7 +15,7 @@ use tauri::{
 
 const TRAY_SHOW_CONSOLE_ID: &str = "show-console";
 const TRAY_QUIT_ID: &str = "quit";
-pub const APP_BEFORE_EXIT_EVENT: &str = "notehelper:app-before-exit";
+pub const APP_BEFORE_EXIT_EVENT: &str = "leapnote:app-before-exit";
 const EXIT_FLUSH_TIMEOUT_MS: u64 = 1500;
 
 pub struct AppExitState {

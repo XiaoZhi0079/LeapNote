@@ -21,7 +21,7 @@ describe('WindowShell', () => {
 
   test('starts native window dragging from the title bar', () => {
     render(
-      <WindowShell title="NoteHelper">
+      <WindowShell title="LeapNote">
         <main />
       </WindowShell>
     );
@@ -33,7 +33,7 @@ describe('WindowShell', () => {
 
   test('does not render an unused maximize dot', () => {
     render(
-      <WindowShell title="NoteHelper">
+      <WindowShell title="LeapNote">
         <main />
       </WindowShell>
     );
@@ -50,7 +50,7 @@ describe('WindowShell', () => {
         })
     );
     render(
-      <WindowShell title="NoteHelper" onBeforeClose={onBeforeClose}>
+      <WindowShell title="LeapNote" onBeforeClose={onBeforeClose}>
         <main />
       </WindowShell>
     );
@@ -70,7 +70,7 @@ describe('WindowShell', () => {
       throw new Error('save failed');
     });
     render(
-      <WindowShell title="NoteHelper" onBeforeClose={onBeforeClose}>
+      <WindowShell title="LeapNote" onBeforeClose={onBeforeClose}>
         <main />
       </WindowShell>
     );

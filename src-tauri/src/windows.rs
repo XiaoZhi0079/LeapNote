@@ -10,8 +10,8 @@ use tauri::{
 
 const DETACHED_CARD_WIDTH: f64 = 292.0;
 const DETACHED_CARD_HEIGHT: f64 = 54.0;
-const DETACHED_CARD_DRAG_MOVE_EVENT: &str = "notehelper:detached-card-drag-move";
-const DETACHED_CARD_DROP_EVENT: &str = "notehelper:detached-card-drop";
+const DETACHED_CARD_DRAG_MOVE_EVENT: &str = "leapnote:detached-card-drag-move";
+const DETACHED_CARD_DROP_EVENT: &str = "leapnote:detached-card-drop";
 const DETACHED_CARD_NATIVE_DRAG_FRAME_MS: u64 = 8;
 const DETACHED_CARD_DRAG_EVENT_INTERVAL_MS: u64 = 48;
 

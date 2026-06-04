@@ -1,11 +1,11 @@
 import { describe, expect, test, vi } from 'vitest';
 import { MAX_BOARD_SCENE_HISTORY_ITEMS } from '../domain/boardSceneHistoryLimits';
-import type { NoteHelperState } from '../domain/types';
-import { getSaveStateOptionsForSearch, readRevisionAfterPendingSave, shouldSkipSaveAfterNormalize } from './NoteHelperStore';
+import type { LeapNoteState } from '../domain/types';
+import { getSaveStateOptionsForSearch, readRevisionAfterPendingSave, shouldSkipSaveAfterNormalize } from './LeapNoteStore';
 
 const now = '2026-05-27T00:00:00.000Z';
 
-const stateWithNestedDeleteSnapshotHistory = (): NoteHelperState => ({
+const stateWithNestedDeleteSnapshotHistory = (): LeapNoteState => ({
   cards: [],
   nodes: [],
   edges: [],
@@ -49,7 +49,7 @@ const stateWithNestedDeleteSnapshotHistory = (): NoteHelperState => ({
   ]
 });
 
-const stateWithOverlongBoardHistory = (): NoteHelperState => ({
+const stateWithOverlongBoardHistory = (): LeapNoteState => ({
   cards: [],
   nodes: [],
   edges: [],
@@ -80,7 +80,7 @@ const stateWithOverlongBoardHistory = (): NoteHelperState => ({
   ]
 });
 
-describe('NoteHelperStore persistence normalization', () => {
+describe('LeapNoteStore persistence normalization', () => {
   test('forces saving normalized legacy board history without comparing the bloated loaded state', () => {
     const loadedState = stateWithNestedDeleteSnapshotHistory();
     const normalizedState = {
@@ -128,7 +128,7 @@ describe('NoteHelperStore persistence normalization', () => {
   });
 
   test('uses the normal state comparison when loaded board history is already clean', () => {
-    const loadedState: NoteHelperState = { cards: [], nodes: [], edges: [], boardScenes: [], stageBlocks: [] };
+    const loadedState: LeapNoteState = { cards: [], nodes: [], edges: [], boardScenes: [], stageBlocks: [] };
     const compareStates = vi.fn(() => true);
 
     expect(shouldSkipSaveAfterNormalize(loadedState, loadedState, compareStates)).toBe(true);
@@ -136,7 +136,7 @@ describe('NoteHelperStore persistence normalization', () => {
   });
 });
 
-describe('NoteHelperStore save scope routing', () => {
+describe('LeapNoteStore save scope routing', () => {
   test('routes console windows to console-scoped persistence', () => {
     expect(getSaveStateOptionsForSearch('?window=console')).toEqual({ scope: 'console' });
     expect(getSaveStateOptionsForSearch('')).toEqual({ scope: 'console' });
@@ -155,7 +155,7 @@ describe('NoteHelperStore save scope routing', () => {
   });
 });
 
-describe('NoteHelperStore app-window refresh coordination', () => {
+describe('LeapNoteStore app-window refresh coordination', () => {
   test('waits for the local save queue before reading the shared revision', async () => {
     let finishSave: (() => void) | undefined;
     const pendingSave = new Promise<void>((resolve) => {

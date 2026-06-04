@@ -1,8 +1,8 @@
-import type { NoteHelperRepository } from './repository';
+import type { LeapNoteRepository } from './repository';
 import type { CloudflareSyncClient } from './cloudflareSyncClient';
 
 export const pushOutbox = async (
-  repository: NoteHelperRepository,
+  repository: LeapNoteRepository,
   client: Pick<CloudflareSyncClient, 'push'>
 ): Promise<number> => {
   const items = await repository.listOutbox();
@@ -14,7 +14,7 @@ export const pushOutbox = async (
 };
 
 export const pullRemoteState = async (
-  repository: NoteHelperRepository,
+  repository: LeapNoteRepository,
   client: Pick<CloudflareSyncClient, 'pull'>
 ): Promise<void> => {
   const cursor = await repository.getSyncCursor();

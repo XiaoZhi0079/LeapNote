@@ -1,6 +1,6 @@
 import { createInitialState } from './defaults';
-import type { NoteHelperRepository, OutboxItem, SaveStateOptions, SaveStateScope } from './repository';
-import type { BoardEdge, BoardNode, BoardScene, Card, NoteHelperState, StageCardBlock } from './types';
+import type { LeapNoteRepository, OutboxItem, SaveStateOptions, SaveStateScope } from './repository';
+import type { BoardEdge, BoardNode, BoardScene, Card, LeapNoteState, StageCardBlock } from './types';
 
 export type SqlDatabase = {
   execute(sql: string, params?: unknown[]): Promise<unknown>;
@@ -9,7 +9,7 @@ export type SqlDatabase = {
 
 export type SqliteLoader = (url: string) => Promise<SqlDatabase>;
 
-const dbUrl = 'sqlite:notehelper.db';
+const dbUrl = 'sqlite:leapnote.db';
 const stateKey = 'state';
 const revisionKey = 'stateRevision';
 const outboxKey = 'outbox';
@@ -65,7 +65,7 @@ const sceneBaseJson = (sceneJson: unknown): unknown => {
   return baseJson;
 };
 
-export class TauriSqliteRepository implements NoteHelperRepository {
+export class TauriSqliteRepository implements LeapNoteRepository {
   constructor(private readonly databasePromise: Promise<SqlDatabase>) {}
 
   static async create(loader?: SqliteLoader): Promise<TauriSqliteRepository> {
@@ -73,7 +73,7 @@ export class TauriSqliteRepository implements NoteHelperRepository {
     return new TauriSqliteRepository(loadDatabase(dbUrl));
   }
 
-  async loadState(): Promise<NoteHelperState> {
+  async loadState(): Promise<LeapNoteState> {
     await this.ensureSchema();
     const legacyState = await this.loadLegacyState();
     if (legacyState) {
@@ -85,7 +85,7 @@ export class TauriSqliteRepository implements NoteHelperRepository {
     return this.loadStructuredState();
   }
 
-  async saveState(state: NoteHelperState, options: SaveStateOptions = {}): Promise<void> {
+  async saveState(state: LeapNoteState, options: SaveStateOptions = {}): Promise<void> {
     await this.ensureSchema();
     const stateToSave =
       options.scope && options.scope !== 'full' ? await this.mergeStateForScope(state, options.scope) : state;
@@ -94,27 +94,27 @@ export class TauriSqliteRepository implements NoteHelperRepository {
     await this.writeValueWithoutSchemaCheck(revisionKey, new Date().toISOString());
   }
 
-  private async loadStructuredState(): Promise<NoteHelperState> {
+  private async loadStructuredState(): Promise<LeapNoteState> {
     const hasStructuredData = await this.hasStructuredData();
     if (!hasStructuredData) return createInitialState();
 
     return {
-      cards: await this.readEntityTable<NoteHelperState['cards'][number]>('cards'),
-      nodes: await this.readEntityTable<NoteHelperState['nodes'][number]>('nodes'),
-      edges: await this.readEntityTable<NoteHelperState['edges'][number]>('edges'),
+      cards: await this.readEntityTable<LeapNoteState['cards'][number]>('cards'),
+      nodes: await this.readEntityTable<LeapNoteState['nodes'][number]>('nodes'),
+      edges: await this.readEntityTable<LeapNoteState['edges'][number]>('edges'),
       boardScenes: await this.readBoardScenes(),
-      stageBlocks: await this.readEntityTable<NonNullable<NoteHelperState['stageBlocks']>[number]>('stage_blocks')
+      stageBlocks: await this.readEntityTable<NonNullable<LeapNoteState['stageBlocks']>[number]>('stage_blocks')
     };
   }
 
-  private async mergeStateForScope(state: NoteHelperState, scope: Exclude<SaveStateScope, 'full'>): Promise<NoteHelperState> {
+  private async mergeStateForScope(state: LeapNoteState, scope: Exclude<SaveStateScope, 'full'>): Promise<LeapNoteState> {
     const current = await this.loadStructuredState();
     if (scope === 'console') return this.mergeConsoleState(state, current);
     if (scope.kind === 'detached-card') return this.mergeDetachedCardState(state, current, scope.cardId);
     return this.mergeBoardState(state, current, scope.cardId);
   }
 
-  private mergeConsoleState(state: NoteHelperState, current: NoteHelperState): NoteHelperState {
+  private mergeConsoleState(state: LeapNoteState, current: LeapNoteState): LeapNoteState {
     const currentCardsById = new Map(current.cards.map((card) => [card.id, card]));
     const nextCardIds = new Set(state.cards.map((card) => card.id));
     return {
@@ -127,7 +127,7 @@ export class TauriSqliteRepository implements NoteHelperRepository {
     };
   }
 
-  private mergeDetachedCardState(state: NoteHelperState, current: NoteHelperState, cardId: string): NoteHelperState {
+  private mergeDetachedCardState(state: LeapNoteState, current: LeapNoteState, cardId: string): LeapNoteState {
     const nextCard = state.cards.find((card) => card.id === cardId);
     if (!nextCard) return current;
     const currentCard = current.cards.find((card) => card.id === cardId);
@@ -153,7 +153,7 @@ export class TauriSqliteRepository implements NoteHelperRepository {
     };
   }
 
-  private mergeBoardState(state: NoteHelperState, current: NoteHelperState, cardId: string): NoteHelperState {
+  private mergeBoardState(state: LeapNoteState, current: LeapNoteState, cardId: string): LeapNoteState {
     const nextCard = state.cards.find((card) => card.id === cardId);
     const hasCurrentCard = current.cards.some((card) => card.id === cardId);
     const cards = nextCard
@@ -267,9 +267,9 @@ export class TauriSqliteRepository implements NoteHelperRepository {
     );
   }
 
-  private async loadLegacyState(): Promise<NoteHelperState | null> {
+  private async loadLegacyState(): Promise<LeapNoteState | null> {
     const raw = await this.readValue(stateKey);
-    return raw ? (JSON.parse(raw) as NoteHelperState) : null;
+    return raw ? (JSON.parse(raw) as LeapNoteState) : null;
   }
 
   private async hasStructuredData(): Promise<boolean> {
@@ -281,7 +281,7 @@ export class TauriSqliteRepository implements NoteHelperRepository {
     return cards.length + nodes.length + edges.length + stageBlocks.length + boardScenes.length > 0;
   }
 
-  private async syncStructuredState(state: NoteHelperState): Promise<void> {
+  private async syncStructuredState(state: LeapNoteState): Promise<void> {
     await this.syncEntityTable('cards', state.cards);
     await this.syncEntityTable('nodes', state.nodes);
     await this.syncEntityTable('edges', state.edges);

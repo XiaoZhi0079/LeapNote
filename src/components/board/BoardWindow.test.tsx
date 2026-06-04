@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { NoteHelperStoreProvider } from '../../app/NoteHelperStore';
-import type { NoteHelperState, StageCardBlock } from '../../domain/types';
+import { LeapNoteStoreProvider } from '../../app/LeapNoteStore';
+import type { LeapNoteState, StageCardBlock } from '../../domain/types';
 import { BoardWindow } from './BoardWindow';
 import { stageBlockHeight, stageBlockWidth } from './boardElementMetrics';
 
@@ -12,7 +12,7 @@ const sync = (revision: number) => ({
   updatedAt: '2026-05-20T00:00:00.000Z'
 });
 
-const boardStateFixture = (): NoteHelperState => ({
+const boardStateFixture = (): LeapNoteState => ({
   cards: [
     {
       id: 'card_1',
@@ -37,11 +37,11 @@ const boardStateFixture = (): NoteHelperState => ({
 
 const renderBoard = async () => {
   localStorage.clear();
-  localStorage.setItem('notehelper.state', JSON.stringify(boardStateFixture()));
+  localStorage.setItem('leapnote.state', JSON.stringify(boardStateFixture()));
   render(
-    <NoteHelperStoreProvider>
+    <LeapNoteStoreProvider>
       <BoardWindow cardId="card_1" />
-    </NoteHelperStoreProvider>
+    </LeapNoteStoreProvider>
   );
   await waitFor(() => expect(screen.getByLabelText('自由白板画布')).toBeInTheDocument());
 };
@@ -61,18 +61,18 @@ const stageBlockFixture = (overrides: Partial<StageCardBlock>): StageCardBlock =
   ...overrides
 });
 
-const renderBoardWithState = async (state: NoteHelperState) => {
+const renderBoardWithState = async (state: LeapNoteState) => {
   localStorage.clear();
-  localStorage.setItem('notehelper.state', JSON.stringify(state));
+  localStorage.setItem('leapnote.state', JSON.stringify(state));
   render(
-    <NoteHelperStoreProvider>
+    <LeapNoteStoreProvider>
       <BoardWindow cardId="card_1" />
-    </NoteHelperStoreProvider>
+    </LeapNoteStoreProvider>
   );
   await waitFor(() => expect(screen.getByLabelText('自由白板画布')).toBeInTheDocument());
 };
 
-const storedState = (): NoteHelperState => JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
+const storedState = (): LeapNoteState => JSON.parse(localStorage.getItem('leapnote.state') ?? '{}') as LeapNoteState;
 
 const firePointer = (target: Element, type: string, x: number, y: number) => {
   const event = new Event(type, { bubbles: true });
@@ -276,12 +276,12 @@ describe('BoardWindow freeform board', () => {
 
   test('renders the board surface while persisted board state loads', async () => {
     localStorage.clear();
-    localStorage.setItem('notehelper.state', JSON.stringify(boardStateFixture()));
+    localStorage.setItem('leapnote.state', JSON.stringify(boardStateFixture()));
 
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <BoardWindow cardId="card_1" />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     expect(screen.queryByText('未找到卡片')).not.toBeInTheDocument();
@@ -292,14 +292,14 @@ describe('BoardWindow freeform board', () => {
   test('renders an empty board instead of a missing-card error when no card record is loaded', async () => {
     localStorage.clear();
     localStorage.setItem(
-      'notehelper.state',
-      JSON.stringify({ cards: [], nodes: [], edges: [], boardScenes: [], stageBlocks: [] } satisfies NoteHelperState)
+      'leapnote.state',
+      JSON.stringify({ cards: [], nodes: [], edges: [], boardScenes: [], stageBlocks: [] } satisfies LeapNoteState)
     );
 
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <BoardWindow cardId="card_empty" />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await waitFor(() => expect(screen.getByLabelText('自由白板画布')).toBeInTheDocument());

@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { NoteHelperStoreProvider } from '../../app/NoteHelperStore';
+import { LeapNoteStoreProvider } from '../../app/LeapNoteStore';
 import {
   closeDetachedCard,
   emitDetachedCardDockConfirm,
@@ -15,7 +15,7 @@ import {
   startDetachedCardNativeDrag,
   waitForDetachedCardReady
 } from '../../app/windowBridge';
-import type { Card, CardPlacement, NoteHelperState } from '../../domain/types';
+import type { Card, CardPlacement, LeapNoteState } from '../../domain/types';
 import { ConsoleWindow } from './ConsoleWindow';
 
 vi.mock('../../app/windowBridge', async (importOriginal) => {
@@ -55,13 +55,13 @@ const cardFixture = (id: string, goal: string, placement: CardPlacement, sortOrd
   }
 });
 
-const renderConsoleWithState = async (state: NoteHelperState) => {
+const renderConsoleWithState = async (state: LeapNoteState) => {
   localStorage.clear();
-  localStorage.setItem('notehelper.state', JSON.stringify(state));
+  localStorage.setItem('leapnote.state', JSON.stringify(state));
   render(
-    <NoteHelperStoreProvider>
+    <LeapNoteStoreProvider>
       <ConsoleWindow />
-    </NoteHelperStoreProvider>
+    </LeapNoteStoreProvider>
   );
   await waitFor(() => {
     state.cards
@@ -139,7 +139,7 @@ const dispatchDetachedDragMove = async (payload: {
   height: number;
 }) => {
   await act(async () => {
-    window.dispatchEvent(new CustomEvent('notehelper:test-detached-card-drag-move', { detail: payload }));
+    window.dispatchEvent(new CustomEvent('leapnote:test-detached-card-drag-move', { detail: payload }));
     await Promise.resolve();
   });
 };
@@ -154,7 +154,7 @@ const dispatchDetachedDrop = async (payload: {
   height?: number;
 }) => {
   await act(async () => {
-    window.dispatchEvent(new CustomEvent('notehelper:test-detached-card-drop', { detail: payload }));
+    window.dispatchEvent(new CustomEvent('leapnote:test-detached-card-drop', { detail: payload }));
     await Promise.resolve();
   });
 };
@@ -183,9 +183,9 @@ describe('ConsoleWindow', () => {
   test('new card flow only asks for a goal instead of a card title', async () => {
     localStorage.clear();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -199,9 +199,9 @@ describe('ConsoleWindow', () => {
     localStorage.clear();
     vi.spyOn(window, 'open').mockReturnValue(null);
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -216,21 +216,21 @@ describe('ConsoleWindow', () => {
     localStorage.clear();
     let persistedCardWasAvailableWhenOpening = false;
     const open = vi.spyOn(window, 'open').mockImplementation(() => {
-      const persistedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{"cards":[]}') as NoteHelperState;
+      const persistedState = JSON.parse(localStorage.getItem('leapnote.state') ?? '{"cards":[]}') as LeapNoteState;
       persistedCardWasAvailableWhenOpening = persistedState.cards.some((card) => card.goal === '刚建即打开画板');
       return null;
     });
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
     await userEvent.type(screen.getByLabelText('目标'), '刚建即打开画板');
     await userEvent.click(screen.getByRole('button', { name: '保存' }));
     expect(screen.getByText('刚建即打开画板')).toBeInTheDocument();
-    localStorage.removeItem('notehelper.state');
+    localStorage.removeItem('leapnote.state');
 
     await userEvent.click(screen.getByRole('button', { name: '打开画板' }));
 
@@ -242,22 +242,22 @@ describe('ConsoleWindow', () => {
     localStorage.clear();
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
     await userEvent.type(screen.getByLabelText('目标'), '保存失败也打开画板');
     await userEvent.click(screen.getByRole('button', { name: '保存' }));
     await waitFor(() => {
-      const persistedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{"cards":[]}') as NoteHelperState;
+      const persistedState = JSON.parse(localStorage.getItem('leapnote.state') ?? '{"cards":[]}') as LeapNoteState;
       expect(persistedState.cards.some((card) => card.goal === '保存失败也打开画板')).toBe(true);
     });
 
     const originalSetItem = Storage.prototype.setItem;
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function setItem(this: Storage, key: string, value: string) {
-      if (key === 'notehelper.state') throw new Error('simulated save failure');
+      if (key === 'leapnote.state') throw new Error('simulated save failure');
       return originalSetItem.call(this, key, value);
     });
 
@@ -282,9 +282,9 @@ describe('ConsoleWindow', () => {
     Element.prototype.setPointerCapture = vi.fn();
     Element.prototype.releasePointerCapture = vi.fn();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -335,9 +335,9 @@ describe('ConsoleWindow', () => {
     Element.prototype.setPointerCapture = vi.fn();
     Element.prototype.releasePointerCapture = vi.fn();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -418,9 +418,9 @@ describe('ConsoleWindow', () => {
     Element.prototype.setPointerCapture = vi.fn();
     Element.prototype.releasePointerCapture = vi.fn();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -567,7 +567,7 @@ describe('ConsoleWindow', () => {
 
     await waitFor(() => expect(prepareDetachedCard).toHaveBeenCalledTimes(1));
     storageSpy.mockImplementation(function setItem(this: Storage, key: string, value: string) {
-      if (key === 'notehelper.state') throw new Error('state flush should not block drag takeover');
+      if (key === 'leapnote.state') throw new Error('state flush should not block drag takeover');
       return originalSetItem.call(this, key, value);
     });
 
@@ -776,9 +776,9 @@ describe('ConsoleWindow', () => {
     Element.prototype.setPointerCapture = vi.fn();
     Element.prototype.releasePointerCapture = vi.fn();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -818,9 +818,9 @@ describe('ConsoleWindow', () => {
     Element.prototype.setPointerCapture = vi.fn();
     Element.prototype.releasePointerCapture = vi.fn();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -861,9 +861,9 @@ describe('ConsoleWindow', () => {
     Element.prototype.setPointerCapture = vi.fn();
     Element.prototype.releasePointerCapture = vi.fn();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -898,9 +898,9 @@ describe('ConsoleWindow', () => {
     Element.prototype.setPointerCapture = vi.fn();
     Element.prototype.releasePointerCapture = vi.fn();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -919,7 +919,7 @@ describe('ConsoleWindow', () => {
 
     await waitFor(() => expect(screen.getByRole('button', { name: /接管失败仍保留/ })).toBeInTheDocument());
     expect(closeDetachedCard).toHaveBeenCalled();
-    const savedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
+    const savedState = JSON.parse(localStorage.getItem('leapnote.state') ?? '{}') as LeapNoteState;
     expect(savedState.cards.find((item) => item.goal === '接管失败仍保留')).toMatchObject({ placement: 'slot' });
   });
 
@@ -927,7 +927,7 @@ describe('ConsoleWindow', () => {
     localStorage.clear();
     let persistedCardWasAvailableWhenOpening = false;
     const open = vi.spyOn(window, 'open').mockImplementation(() => {
-      const persistedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{"cards":[]}') as NoteHelperState;
+      const persistedState = JSON.parse(localStorage.getItem('leapnote.state') ?? '{"cards":[]}') as LeapNoteState;
       persistedCardWasAvailableWhenOpening = persistedState.cards.some((card) => card.goal === '拖出前保存卡片');
       return null;
     });
@@ -936,16 +936,16 @@ describe('ConsoleWindow', () => {
     Element.prototype.setPointerCapture = vi.fn();
     Element.prototype.releasePointerCapture = vi.fn();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
     await userEvent.type(screen.getByLabelText('目标'), '拖出前保存卡片');
     await userEvent.click(screen.getByRole('button', { name: '保存' }));
     expect(screen.getByText('拖出前保存卡片')).toBeInTheDocument();
-    localStorage.removeItem('notehelper.state');
+    localStorage.removeItem('leapnote.state');
 
     const card = screen.getByRole('button', { name: /拖出前保存卡片/ });
     const dragTarget = card.closest('article') as HTMLElement;
@@ -967,9 +967,9 @@ describe('ConsoleWindow', () => {
     Element.prototype.setPointerCapture = vi.fn();
     Element.prototype.releasePointerCapture = vi.fn();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -996,9 +996,9 @@ describe('ConsoleWindow', () => {
     Element.prototype.setPointerCapture = vi.fn();
     Element.prototype.releasePointerCapture = vi.fn();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -1016,7 +1016,7 @@ describe('ConsoleWindow', () => {
     expect(document.querySelector('.drag-card-ghost')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /开窗失败仍留在控制台/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /开窗失败仍留在控制台/ }).closest('article')).toHaveClass('is-recalled');
-    const savedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
+    const savedState = JSON.parse(localStorage.getItem('leapnote.state') ?? '{}') as LeapNoteState;
     expect(savedState.cards[0]).toMatchObject({ goal: '开窗失败仍留在控制台', placement: 'slot' });
   });
 
@@ -1026,9 +1026,9 @@ describe('ConsoleWindow', () => {
     vi.mocked(prepareDetachedCard).mockClear();
     window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -1117,9 +1117,9 @@ describe('ConsoleWindow', () => {
     Element.prototype.setPointerCapture = vi.fn();
     Element.prototype.releasePointerCapture = vi.fn();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -1145,9 +1145,9 @@ describe('ConsoleWindow', () => {
     Element.prototype.setPointerCapture = vi.fn();
     Element.prototype.releasePointerCapture = vi.fn();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -1172,9 +1172,9 @@ describe('ConsoleWindow', () => {
     vi.mocked(openDetachedCardAt).mockRejectedValueOnce(new Error('native open failed'));
     window.PointerEvent = MouseEvent as unknown as typeof PointerEvent;
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -1185,7 +1185,7 @@ describe('ConsoleWindow', () => {
 
     await waitFor(() => expect(openDetachedCardAt).toHaveBeenCalledTimes(1));
     expect(screen.getByRole('button', { name: /点击开窗失败仍留在控制台/ })).toBeInTheDocument();
-    const savedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
+    const savedState = JSON.parse(localStorage.getItem('leapnote.state') ?? '{}') as LeapNoteState;
     expect(savedState.cards[0]).toMatchObject({ goal: '点击开窗失败仍留在控制台', placement: 'slot' });
   });
 
@@ -1195,9 +1195,9 @@ describe('ConsoleWindow', () => {
     Element.prototype.setPointerCapture = vi.fn();
     Element.prototype.releasePointerCapture = vi.fn();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -1268,9 +1268,9 @@ describe('ConsoleWindow', () => {
   test('does not edit a card goal by double clicking the goal text', async () => {
     localStorage.clear();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -1286,9 +1286,9 @@ describe('ConsoleWindow', () => {
   test('edits a card goal from the edit icon', async () => {
     localStorage.clear();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -1369,9 +1369,9 @@ describe('ConsoleWindow', () => {
     Element.prototype.setPointerCapture = vi.fn();
     Element.prototype.releasePointerCapture = vi.fn();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -1391,9 +1391,9 @@ describe('ConsoleWindow', () => {
   test('switches to an inline trash view from the toolbar instead of opening a dialog', async () => {
     localStorage.clear();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -1419,9 +1419,9 @@ describe('ConsoleWindow', () => {
   test('marks cards complete and shows them in a persistent completed view', async () => {
     localStorage.clear();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -1449,9 +1449,9 @@ describe('ConsoleWindow', () => {
   test('places create and trash actions beside the search box without a bottom create area', async () => {
     localStorage.clear();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     expect(await screen.findByLabelText('搜索卡片')).toBeInTheDocument();
@@ -1464,9 +1464,9 @@ describe('ConsoleWindow', () => {
   test('does not mark the trash button when trash contains cards', async () => {
     localStorage.clear();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));
@@ -1632,7 +1632,7 @@ describe('ConsoleWindow', () => {
 
     expect(screen.queryByText('外部松手保存位置')).not.toBeInTheDocument();
     await waitFor(() => {
-      const savedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
+      const savedState = JSON.parse(localStorage.getItem('leapnote.state') ?? '{}') as LeapNoteState;
       expect(savedState.cards.find((card) => card.id === 'card_2')).toMatchObject({
         placement: 'detached',
         detachedPosition: { x: 860, y: 660 }
@@ -1708,7 +1708,7 @@ describe('ConsoleWindow', () => {
   test('confirms docking only after the docked slot state is persisted', async () => {
     vi.spyOn(window, 'open').mockReturnValue(null);
     vi.mocked(emitDetachedCardDockConfirm).mockImplementation(async () => {
-      const savedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
+      const savedState = JSON.parse(localStorage.getItem('leapnote.state') ?? '{}') as LeapNoteState;
       expect(savedState.cards.find((card) => card.id === 'card_2')).toMatchObject({ placement: 'slot' });
       return false;
     });
@@ -1749,7 +1749,7 @@ describe('ConsoleWindow', () => {
     mockCardListGeometry(list, [{ top: 120, bottom: 174, height: 54 }]);
     const originalSetItem = Storage.prototype.setItem;
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function setItem(this: Storage, key: string, value: string) {
-      if (key === 'notehelper.state') throw new Error('simulated save failure');
+      if (key === 'leapnote.state') throw new Error('simulated save failure');
       return originalSetItem.call(this, key, value);
     });
 
@@ -1794,7 +1794,7 @@ describe('ConsoleWindow', () => {
       return vi.fn();
     });
     vi.mocked(emitDetachedCardDockConfirm).mockImplementation(async () => {
-      const savedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
+      const savedState = JSON.parse(localStorage.getItem('leapnote.state') ?? '{}') as LeapNoteState;
       expect(savedState.cards.find((card) => card.id === 'card_2')).toMatchObject({ placement: 'slot' });
       return false;
     });
@@ -1842,7 +1842,7 @@ describe('ConsoleWindow', () => {
     });
     const originalSetItem = Storage.prototype.setItem;
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function setItem(this: Storage, key: string, value: string) {
-      if (key === 'notehelper.state') throw new Error('simulated save failure');
+      if (key === 'leapnote.state') throw new Error('simulated save failure');
       return originalSetItem.call(this, key, value);
     });
 
@@ -2049,9 +2049,9 @@ describe('ConsoleWindow', () => {
   test('restores all cards and permanently deletes one card from the inline trash view', async () => {
     localStorage.clear();
     render(
-      <NoteHelperStoreProvider>
+      <LeapNoteStoreProvider>
         <ConsoleWindow />
-      </NoteHelperStoreProvider>
+      </LeapNoteStoreProvider>
     );
 
     await userEvent.click(screen.getByRole('button', { name: '新增卡片' }));

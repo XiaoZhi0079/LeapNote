@@ -1,26 +1,26 @@
 import { createInitialState } from './defaults';
-import type { NoteHelperRepository, OutboxItem } from './repository';
-import type { NoteHelperState } from './types';
+import type { LeapNoteRepository, OutboxItem } from './repository';
+import type { LeapNoteState } from './types';
 
-const stateKey = 'notehelper.state';
-const revisionKey = 'notehelper.stateRevision';
-const outboxKey = 'notehelper.outbox';
-const cursorKey = 'notehelper.syncCursor';
+const stateKey = 'leapnote.state';
+const revisionKey = 'leapnote.stateRevision';
+const outboxKey = 'leapnote.outbox';
+const cursorKey = 'leapnote.syncCursor';
 
-export class BrowserLocalRepository implements NoteHelperRepository {
+export class BrowserLocalRepository implements LeapNoteRepository {
   private readonly storage: Storage;
 
   constructor(storage: Storage = window.localStorage) {
     this.storage = storage;
   }
 
-  async loadState(): Promise<NoteHelperState> {
+  async loadState(): Promise<LeapNoteState> {
     const raw = this.storage.getItem(stateKey);
     if (!raw) return createInitialState();
-    return JSON.parse(raw) as NoteHelperState;
+    return JSON.parse(raw) as LeapNoteState;
   }
 
-  async saveState(state: NoteHelperState): Promise<void> {
+  async saveState(state: LeapNoteState): Promise<void> {
     this.storage.setItem(stateKey, JSON.stringify(state));
     this.storage.setItem(revisionKey, new Date().toISOString());
   }

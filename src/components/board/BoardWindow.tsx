@@ -6,7 +6,7 @@ import {
   getCurrentStageText,
   getStageBlocksForCard
 } from '../../domain/selectors';
-import { useNoteHelperStore } from '../../app/NoteHelperStore';
+import { useLeapNoteStore } from '../../app/LeapNoteStore';
 import { WindowShell } from '../shared/WindowShell';
 import {
   getConnectableElementRefAtPoint,
@@ -247,7 +247,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     markCurrentStageBlockAction,
     saveBoardSceneAction,
     restoreBoardSnapshotAction
-  } = useNoteHelperStore();
+  } = useLeapNoteStore();
   const card = state.cards.find((item) => item.id === cardId);
   const stageBlocks = getStageBlocksForCard(state, cardId);
   const boardScene = getBoardSceneForCard(state, cardId);

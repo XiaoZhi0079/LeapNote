@@ -1,39 +1,39 @@
-import type { BoardEdge, BoardNode, BoardScene, Card, NoteHelperState, StageCardBlock } from './types';
+import type { BoardEdge, BoardNode, BoardScene, Card, LeapNoteState, StageCardBlock } from './types';
 
-export const getCard = (state: NoteHelperState, cardId: string): Card | undefined =>
+export const getCard = (state: LeapNoteState, cardId: string): Card | undefined =>
   state.cards.find((card) => card.id === cardId);
 
-export const getActiveCards = (state: NoteHelperState): Card[] =>
+export const getActiveCards = (state: LeapNoteState): Card[] =>
   state.cards.filter((card) => card.sync.deletedAt === null && card.status !== 'completed');
 
-export const getCompletedCards = (state: NoteHelperState): Card[] =>
+export const getCompletedCards = (state: LeapNoteState): Card[] =>
   state.cards
     .filter((card) => card.sync.deletedAt === null && card.status === 'completed')
     .sort((left, right) => new Date(right.updatedAt).getTime() - new Date(left.updatedAt).getTime());
 
-export const getTrashedCards = (state: NoteHelperState): Card[] =>
+export const getTrashedCards = (state: LeapNoteState): Card[] =>
   state.cards.filter((card) => card.sync.deletedAt !== null);
 
 export const getCardSortOrder = (card: Card, fallbackIndex: number): number =>
   typeof card.sortOrder === 'number' ? card.sortOrder : (fallbackIndex + 1) * 1000;
 
-export const getSlotCardsInOrder = (state: NoteHelperState): Card[] =>
+export const getSlotCardsInOrder = (state: LeapNoteState): Card[] =>
   state.cards
     .map((card, index) => ({ card, index }))
     .filter(({ card }) => card.sync.deletedAt === null && card.status !== 'completed' && (card.placement ?? 'slot') === 'slot')
     .sort((left, right) => getCardSortOrder(left.card, left.index) - getCardSortOrder(right.card, right.index))
     .map(({ card }) => card);
 
-export const getNodesForCard = (state: NoteHelperState, cardId: string): BoardNode[] =>
+export const getNodesForCard = (state: LeapNoteState, cardId: string): BoardNode[] =>
   state.nodes.filter((node) => node.cardId === cardId && node.sync.deletedAt === null);
 
-export const getEdgesForCard = (state: NoteHelperState, cardId: string): BoardEdge[] =>
+export const getEdgesForCard = (state: LeapNoteState, cardId: string): BoardEdge[] =>
   state.edges.filter((edge) => edge.cardId === cardId && edge.sync.deletedAt === null);
 
-export const getStageBlocksForCard = (state: NoteHelperState, cardId: string): StageCardBlock[] =>
+export const getStageBlocksForCard = (state: LeapNoteState, cardId: string): StageCardBlock[] =>
   (state.stageBlocks ?? []).filter((stageBlock) => stageBlock.cardId === cardId && stageBlock.sync.deletedAt === null);
 
-export const getBoardSceneForCard = (state: NoteHelperState, cardId: string): BoardScene | undefined =>
+export const getBoardSceneForCard = (state: LeapNoteState, cardId: string): BoardScene | undefined =>
   (state.boardScenes ?? []).find((scene) => scene.cardId === cardId && scene.sync.deletedAt === null);
 
 type TrackedSceneArrow = {
@@ -172,13 +172,13 @@ const buildDeduplicatedTrackedStageFlow = (
   return [...items, ...unvisitedStageIds.map((stageId) => ({ id: stageId, depth: 0 }))];
 };
 
-export const getCurrentNode = (state: NoteHelperState, cardId: string): BoardNode | undefined => {
+export const getCurrentNode = (state: LeapNoteState, cardId: string): BoardNode | undefined => {
   const card = getCard(state, cardId);
   if (!card || !card.currentNodeId) return undefined;
   return state.nodes.find((node) => node.id === card.currentNodeId && node.sync.deletedAt === null);
 };
 
-export const getCurrentStageBlock = (state: NoteHelperState, cardId: string): StageCardBlock | undefined => {
+export const getCurrentStageBlock = (state: LeapNoteState, cardId: string): StageCardBlock | undefined => {
   const card = getCard(state, cardId);
   if (!card?.currentStageBlockId) return undefined;
   return (state.stageBlocks ?? []).find(
@@ -189,7 +189,7 @@ export const getCurrentStageBlock = (state: NoteHelperState, cardId: string): St
   );
 };
 
-export const getCurrentStageText = (state: NoteHelperState, cardId: string): string => {
+export const getCurrentStageText = (state: LeapNoteState, cardId: string): string => {
   const currentStageBlock = getCurrentStageBlock(state, cardId);
   if (currentStageBlock) return currentStageBlock.title || '未命名阶段';
 
@@ -204,7 +204,7 @@ export const getCurrentStageText = (state: NoteHelperState, cardId: string): str
   return firstNode?.text ?? '未设置当前阶段';
 };
 
-export const getTrackedStagePathText = (state: NoteHelperState, cardId: string): string => {
+export const getTrackedStagePathText = (state: LeapNoteState, cardId: string): string => {
   const scene = getBoardSceneForCard(state, cardId);
   const stageBlocks = getStageBlocksForCard(state, cardId);
   const stageBlocksById = new Map(stageBlocks.map((stageBlock) => [stageBlock.id, stageBlock]));
@@ -220,7 +220,7 @@ export const getTrackedStagePathText = (state: NoteHelperState, cardId: string):
     .join(' / ');
 };
 
-export const getTrackedStageFlowItems = (state: NoteHelperState, cardId: string): TrackedStageFlowItem[] => {
+export const getTrackedStageFlowItems = (state: LeapNoteState, cardId: string): TrackedStageFlowItem[] => {
   const scene = getBoardSceneForCard(state, cardId);
   const stageBlocks = getStageBlocksForCard(state, cardId);
   const stageBlocksById = new Map(stageBlocks.map((stageBlock) => [stageBlock.id, stageBlock]));

@@ -21,7 +21,7 @@ Frontend:
 - `src/components/console/ConsoleWindow.tsx`
 - `src/components/detached-card/DetachedCardWindow.tsx`
 - `src/app/windowBridge.ts`
-- `src/app/NoteHelperStore.tsx`
+- `src/app/LeapNoteStore.tsx`
 - `src/domain/mutations.ts`
 - `src/domain/selectors.ts`
 - `src/styles/console.css`
@@ -65,11 +65,11 @@ In `DetachedCardWindow.tsx`, a detached card is its own Tauri webview window. On
 4. The move loop repeatedly:
    - reads global cursor position,
    - moves the current native window with `moveCurrentWindowTo`,
-   - emits `notehelper:detached-card-drag-move` to the main window.
+   - emits `leapnote:detached-card-drag-move` to the main window.
 5. The console receives drag move events, refreshes its native outer position, hit-tests the card list in screen coordinates, and renders a dock placeholder.
 6. On pointer up in the detached card window:
    - it updates detached card position in local store,
-   - emits `notehelper:detached-card-drop`.
+   - emits `leapnote:detached-card-drop`.
 7. The console receives the drop event:
    - hit-tests the card/list overlap,
    - calls `dockCardAtAction`,
@@ -129,7 +129,7 @@ Evidence:
 
 - `ConsoleWindow.tsx` calls `openDetachedCardAt` and only after that calls `detachCardAction`.
 - `DetachedCardWindow.tsx` finds the card by `cardId` from its local store; it does not require `placement: 'detached'`.
-- `NoteHelperStore.tsx` loads from repository on mount and then refreshes by storage event / polling.
+- `LeapNoteStore.tsx` loads from repository on mount and then refreshes by storage event / polling.
 
 Likely user-visible result:
 
@@ -199,7 +199,7 @@ Confidence: high.
 On drop over the console:
 
 1. The detached window updates its own local state to save `placement: 'detached'` and the latest detached position.
-2. The detached window emits `notehelper:detached-card-drop`.
+2. The detached window emits `leapnote:detached-card-drop`.
 3. Console calls `dockCardAtAction`, making the card `placement: 'slot'` locally.
 4. Console immediately emits dock confirm to the detached window without first flushing the console state.
 5. The detached window receives dock confirm, flushes its local detached snapshot, and closes.

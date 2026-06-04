@@ -1,7 +1,7 @@
 import { ArrowLeft, Palette, PanelTopOpen, Pin } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { openBoardAfterStateFlush } from '../../app/openBoardAfterStateFlush';
-import { useNoteHelperStore } from '../../app/NoteHelperStore';
+import { useLeapNoteStore } from '../../app/LeapNoteStore';
 import {
   closeCurrentWindow,
   emitDetachedCardDragMove,
@@ -56,7 +56,7 @@ const restoreAlwaysOnTop = async (enabled: boolean) => {
 };
 
 export const DetachedCardWindow = ({ cardId }: { cardId: string }) => {
-  const { state, isLoaded, flushStateAction, updateCardAction, updateDetachedCardPositionAction } = useNoteHelperStore();
+  const { state, isLoaded, flushStateAction, updateCardAction, updateDetachedCardPositionAction } = useLeapNoteStore();
   const [isPinned, setIsPinned] = useState(true);
   const [isColorPaletteOpen, setIsColorPaletteOpen] = useState(false);
   const dragStateRef = useRef<DragState | null>(null);

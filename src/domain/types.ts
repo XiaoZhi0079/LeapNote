@@ -85,7 +85,7 @@ export type StageCardBlock = {
   sync: SyncMeta;
 };
 
-export type NoteHelperState = {
+export type LeapNoteState = {
   cards: Card[];
   nodes: BoardNode[];
   edges: BoardEdge[];

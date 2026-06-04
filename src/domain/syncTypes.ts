@@ -1,4 +1,4 @@
-import type { NoteHelperState } from './types';
+import type { LeapNoteState } from './types';
 
 export type SyncPushRequest = {
   items: unknown[];
@@ -14,7 +14,7 @@ export type SyncPullRequest = {
 
 export type SyncPullResponse = {
   cursor: string;
-  state: NoteHelperState;
+  state: LeapNoteState;
 };
 
 export type DeviceBindResponse = {

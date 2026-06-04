@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import { createInitialState } from './defaults';
 import { createCard, createEdge, createNode, createStageCardBlock, detachCard, dockCardAt, saveBoardScene } from './mutations';
-import type { NoteHelperState } from './types';
+import type { LeapNoteState } from './types';
 import { TauriSqliteRepository, type SqlDatabase } from './tauriSqliteRepository';
 
 type MockRow = Record<string, unknown>;
@@ -216,7 +216,7 @@ const createMockDatabase = (options: { rejectManualTransactions?: boolean } = {}
   };
 };
 
-const structuredStateFixture = (): NoteHelperState => {
+const structuredStateFixture = (): LeapNoteState => {
   const withCard = createCard(createInitialState(), {
     id: 'card_1',
     title: '新的目标',
@@ -322,7 +322,7 @@ describe('TauriSqliteRepository', () => {
     await repository.saveState(state);
     db.statements.length = 0;
 
-    const nextState: NoteHelperState = {
+    const nextState: LeapNoteState = {
       ...state,
       stageBlocks: [],
       boardScenes: []
@@ -347,13 +347,13 @@ describe('TauriSqliteRepository', () => {
     const db = createMockDatabase();
     const repository = new TauriSqliteRepository(Promise.resolve(db));
     const state = structuredStateFixture();
-    const stateWithCurrentStage: NoteHelperState = {
+    const stateWithCurrentStage: LeapNoteState = {
       ...state,
       cards: state.cards.map((card) => ({ ...card, currentStageBlockId: 'stage_1' }))
     };
     await repository.saveState(stateWithCurrentStage);
 
-    const staleConsoleState: NoteHelperState = {
+    const staleConsoleState: LeapNoteState = {
       ...stateWithCurrentStage,
       cards: stateWithCurrentStage.cards.map((card) => ({
         ...card,
@@ -380,7 +380,7 @@ describe('TauriSqliteRepository', () => {
     const db = createMockDatabase();
     const repository = new TauriSqliteRepository(Promise.resolve(db));
     const state = structuredStateFixture();
-    const consoleState: NoteHelperState = {
+    const consoleState: LeapNoteState = {
       ...state,
       cards: state.cards.map((card) => ({ ...card, title: '控制台标题', currentStageBlockId: null }))
     };
@@ -486,6 +486,6 @@ describe('TauriSqliteRepository', () => {
 
     await TauriSqliteRepository.create(load);
 
-    expect(load).toHaveBeenCalledWith('sqlite:notehelper.db');
+    expect(load).toHaveBeenCalledWith('sqlite:leapnote.db');
   });
 });

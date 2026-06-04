@@ -1,7 +1,7 @@
 import { getCard, getEdgesForCard, getNodesForCard } from './selectors';
-import type { NoteHelperState } from './types';
+import type { LeapNoteState } from './types';
 
-export const summarizeFlow = (state: NoteHelperState, cardId: string): string => {
+export const summarizeFlow = (state: LeapNoteState, cardId: string): string => {
   const card = getCard(state, cardId);
   if (!card) return '未找到卡片。';
 

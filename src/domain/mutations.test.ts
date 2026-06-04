@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { createInitialState } from './defaults';
-import type { Card, CardPlacement, NoteHelperState } from './types';
+import type { Card, CardPlacement, LeapNoteState } from './types';
 import {
   createCard,
   createEdge,
@@ -15,7 +15,7 @@ import {
   markCurrentStageBlock,
   moveCardToTrash,
   hasNestedBoardSceneHistory,
-  normalizeNoteHelperState,
+  normalizeLeapNoteState,
   permanentlyDeleteAllTrashedCards,
   permanentlyDeleteTrashedCard,
   permanentlyDeleteTrashedCards,
@@ -348,9 +348,9 @@ describe('domain mutations', () => {
         }
       ],
       edges: []
-    } as unknown as NoteHelperState;
+    } as unknown as LeapNoteState;
 
-    const normalized = normalizeNoteHelperState(legacyState);
+    const normalized = normalizeLeapNoteState(legacyState);
 
     expect(normalized.boardScenes).toEqual([]);
     expect(normalized.stageBlocks).toEqual([]);
@@ -402,11 +402,11 @@ describe('domain mutations', () => {
           }
         }
       ]
-    } as NoteHelperState;
+    } as LeapNoteState;
 
     expect(hasNestedBoardSceneHistory(legacyState)).toBe(true);
 
-    const normalized = normalizeNoteHelperState(legacyState);
+    const normalized = normalizeLeapNoteState(legacyState);
     const sceneJson = normalized.boardScenes?.[0]?.sceneJson as {
       history?: Array<{ kind?: string; previousScene?: { history?: unknown[] } }>;
     };
@@ -445,11 +445,11 @@ describe('domain mutations', () => {
           }
         }
       ]
-    } as NoteHelperState;
+    } as LeapNoteState;
 
     expect(hasBoardSceneHistoryRequiringNormalization(legacyState)).toBe(true);
 
-    const normalized = normalizeNoteHelperState(legacyState);
+    const normalized = normalizeLeapNoteState(legacyState);
     const sceneJson = normalized.boardScenes?.[0]?.sceneJson as {
       history?: Array<{ kind?: string; id?: string }>;
     };
@@ -573,7 +573,7 @@ describe('domain mutations', () => {
       ],
       nodes: [],
       edges: []
-    } as unknown as NoteHelperState;
+    } as unknown as LeapNoteState;
 
     const docked = dockCardAt(state, 'card_2', 1, '2026-05-16T11:50:00.000Z');
     const legacy = docked.cards.find((card) => card.id === 'card_1');
@@ -598,7 +598,7 @@ describe('domain mutations', () => {
       ],
       nodes: [],
       edges: []
-    } as unknown as NoteHelperState;
+    } as unknown as LeapNoteState;
 
     const docked = dockCardAt(state, 'card_2', 1, '2026-05-16T12:00:00.000Z');
 
@@ -628,7 +628,7 @@ describe('domain mutations', () => {
       ],
       nodes: [],
       edges: []
-    } as unknown as NoteHelperState;
+    } as unknown as LeapNoteState;
 
     const docked = dockCardAt(state, 'card_2', 1, '2026-05-16T12:30:00.000Z');
 

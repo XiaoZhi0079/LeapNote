@@ -18,7 +18,7 @@ import {
   markCurrentStageBlock,
   moveCardToTrash,
   normalizeDetachedCardVisibility,
-  normalizeNoteHelperState,
+  normalizeLeapNoteState,
   permanentlyDeleteAllTrashedCards,
   permanentlyDeleteTrashedCard,
   permanentlyDeleteTrashedCards,
@@ -35,14 +35,14 @@ import {
   updateStageCardBlock
 } from '../domain/mutations';
 import type { ColorStatus, DetachedPosition } from '../domain/types';
-import type { NoteHelperRepository, SaveStateOptions } from '../domain/repository';
+import type { LeapNoteRepository, SaveStateOptions } from '../domain/repository';
 import { TauriSqliteRepository } from '../domain/tauriSqliteRepository';
-import type { NoteHelperState } from '../domain/types';
+import type { LeapNoteState } from '../domain/types';
 import { parseWindowRoute } from './routeWindow';
 import { confirmCurrentWindowReadyForExit, onAppBeforeExit } from './windowBridge';
 
 type StoreContextValue = {
-  state: NoteHelperState;
+  state: LeapNoteState;
   isLoaded: boolean;
   flushStateAction(): Promise<void>;
   createCardAction(title: string, goal: string): string;
@@ -76,24 +76,24 @@ type StoreContextValue = {
   saveBoardSceneAction(cardId: string, sceneJson: unknown): void;
   restoreBoardSnapshotAction(
     cardId: string,
-    input: { stageBlocks: NoteHelperState['stageBlocks']; currentStageBlockId: string | null; sceneJson: unknown }
+    input: { stageBlocks: LeapNoteState['stageBlocks']; currentStageBlockId: string | null; sceneJson: unknown }
   ): void;
 };
 
 const StoreContext = createContext<StoreContextValue | null>(null);
 const hasTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
-const repositoryPromise: Promise<NoteHelperRepository> = hasTauri()
+const repositoryPromise: Promise<LeapNoteRepository> = hasTauri()
   ? TauriSqliteRepository.create()
   : Promise.resolve(new BrowserLocalRepository());
 
 const now = () => new Date().toISOString();
-const statesMatch = (left: NoteHelperState, right: NoteHelperState) => JSON.stringify(left) === JSON.stringify(right);
-const normalizeLoadedState = (loadedState: NoteHelperState) =>
-  hasTauri() ? normalizeDetachedCardVisibility(normalizeNoteHelperState(loadedState)) : normalizeNoteHelperState(loadedState);
+const statesMatch = (left: LeapNoteState, right: LeapNoteState) => JSON.stringify(left) === JSON.stringify(right);
+const normalizeLoadedState = (loadedState: LeapNoteState) =>
+  hasTauri() ? normalizeDetachedCardVisibility(normalizeLeapNoteState(loadedState)) : normalizeLeapNoteState(loadedState);
 export const shouldSkipSaveAfterNormalize = (
-  loadedState: NoteHelperState,
-  nextState: NoteHelperState,
-  compareStates: (left: NoteHelperState, right: NoteHelperState) => boolean = statesMatch
+  loadedState: LeapNoteState,
+  nextState: LeapNoteState,
+  compareStates: (left: LeapNoteState, right: LeapNoteState) => boolean = statesMatch
 ): boolean => {
   if (hasBoardSceneHistoryRequiringNormalization(loadedState)) return false;
   return compareStates(loadedState, nextState);
@@ -114,8 +114,8 @@ export const readRevisionAfterPendingSave = async (
   return getRevision();
 };
 
-export const NoteHelperStoreProvider = ({ children }: { children: React.ReactNode }) => {
-  const [state, setState] = useState<NoteHelperState>(() => createInitialState());
+export const LeapNoteStoreProvider = ({ children }: { children: React.ReactNode }) => {
+  const [state, setState] = useState<LeapNoteState>(() => createInitialState());
   const [isLoaded, setIsLoaded] = useState(false);
   const stateRef = useRef(state);
   const hasLoadedRef = useRef(false);
@@ -212,13 +212,13 @@ export const NoteHelperStoreProvider = ({ children }: { children: React.ReactNod
     };
   }, []);
 
-  const updateStoreState = (recipe: (current: NoteHelperState) => NoteHelperState) => {
+  const updateStoreState = (recipe: (current: LeapNoteState) => LeapNoteState) => {
     const nextState = recipe(stateRef.current);
     stateRef.current = nextState;
     setState(nextState);
   };
 
-  const enqueueSave = (stateToSave: NoteHelperState): Promise<void> => {
+  const enqueueSave = (stateToSave: LeapNoteState): Promise<void> => {
     const saveOperation = saveQueueRef.current
       .catch(() => undefined)
       .then(async () => {
@@ -352,8 +352,8 @@ export const NoteHelperStoreProvider = ({ children }: { children: React.ReactNod
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 };
 
-export const useNoteHelperStore = (): StoreContextValue => {
+export const useLeapNoteStore = (): StoreContextValue => {
   const value = useContext(StoreContext);
-  if (!value) throw new Error('useNoteHelperStore must be used inside NoteHelperStoreProvider');
+  if (!value) throw new Error('useLeapNoteStore must be used inside LeapNoteStoreProvider');
   return value;
 };

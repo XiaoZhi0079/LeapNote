@@ -4,12 +4,12 @@ import { cursorPosition, getCurrentWindow, PhysicalPosition } from '@tauri-apps/
 
 const hasTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 const DETACHED_CARD_WINDOW_FEATURES = 'width=292,height=54';
-const DETACHED_CARD_DRAG_MOVE_EVENT = 'notehelper:detached-card-drag-move';
-const DETACHED_CARD_DROP_EVENT = 'notehelper:detached-card-drop';
-const DETACHED_CARD_DOCK_CONFIRM_EVENT = 'notehelper:detached-card-dock-confirm';
-const DETACHED_CARD_RECALL_EVENT = 'notehelper:detached-card-recall';
-const DETACHED_CARD_READY_EVENT = 'notehelper:detached-card-ready';
-const APP_BEFORE_EXIT_EVENT = 'notehelper:app-before-exit';
+const DETACHED_CARD_DRAG_MOVE_EVENT = 'leapnote:detached-card-drag-move';
+const DETACHED_CARD_DROP_EVENT = 'leapnote:detached-card-drop';
+const DETACHED_CARD_DOCK_CONFIRM_EVENT = 'leapnote:detached-card-dock-confirm';
+const DETACHED_CARD_RECALL_EVENT = 'leapnote:detached-card-recall';
+const DETACHED_CARD_READY_EVENT = 'leapnote:detached-card-ready';
+const APP_BEFORE_EXIT_EVENT = 'leapnote:app-before-exit';
 
 export type DetachedCardDragMovePayload = {
   cardId: string;
@@ -141,8 +141,8 @@ export const openConsole = async (): Promise<void> => {
 
 export const markCardRecalled = (cardId: string): void => {
   if (typeof window === 'undefined') return;
-  window.localStorage.setItem('notehelper:recalled-card', JSON.stringify({ cardId, at: Date.now() }));
-  window.dispatchEvent(new StorageEvent('storage', { key: 'notehelper:recalled-card' }));
+  window.localStorage.setItem('leapnote:recalled-card', JSON.stringify({ cardId, at: Date.now() }));
+  window.dispatchEvent(new StorageEvent('storage', { key: 'leapnote:recalled-card' }));
 };
 
 export const setAlwaysOnTop = async (enabled: boolean): Promise<void> => {

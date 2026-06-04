@@ -1,6 +1,6 @@
-import type { NoteHelperState, WindowState } from './types';
+import type { LeapNoteState, WindowState } from './types';
 
-export const createInitialState = (): NoteHelperState => ({
+export const createInitialState = (): LeapNoteState => ({
   cards: [],
   nodes: [],
   edges: [],

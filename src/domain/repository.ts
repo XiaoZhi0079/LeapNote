@@ -1,4 +1,4 @@
-import type { NoteHelperState } from './types';
+import type { LeapNoteState } from './types';
 
 export type SaveStateScope = 'full' | 'console' | { kind: 'board' | 'detached-card'; cardId: string };
 export type SaveStateOptions = {
@@ -17,9 +17,9 @@ export type OutboxItem = {
   createdAt: string;
 };
 
-export type NoteHelperRepository = {
-  loadState(): Promise<NoteHelperState>;
-  saveState(state: NoteHelperState, options?: SaveStateOptions): Promise<void>;
+export type LeapNoteRepository = {
+  loadState(): Promise<LeapNoteState>;
+  saveState(state: LeapNoteState, options?: SaveStateOptions): Promise<void>;
   getStateRevision(): Promise<string | null>;
   appendOutbox(item: OutboxItem): Promise<void>;
   listOutbox(): Promise<OutboxItem[]>;

@@ -1,7 +1,7 @@
 import { ArrowLeft, CheckCircle2, ClipboardCheck, PanelTopOpen, Pencil, Plus, RotateCcw, Search, Trash2 } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { openBoardAfterStateFlush } from '../../app/openBoardAfterStateFlush';
-import { useNoteHelperStore } from '../../app/NoteHelperStore';
+import { useLeapNoteStore } from '../../app/LeapNoteStore';
 import {
   closeDetachedCard,
   emitDetachedCardDockConfirm,
@@ -120,7 +120,7 @@ export const ConsoleWindow = () => {
     restoreAllTrashedCardsAction,
     permanentlyDeleteTrashedCardAction,
     permanentlyDeleteAllTrashedCardsAction
-  } = useNoteHelperStore();
+  } = useLeapNoteStore();
   const [query, setQuery] = useState('');
   const [isCreating, setIsCreating] = useState(false);
   const [draftGoal, setDraftGoal] = useState('');
@@ -198,7 +198,7 @@ export const ConsoleWindow = () => {
 
   useEffect(() => {
     const handleRecall = () => {
-      const raw = window.localStorage.getItem('notehelper:recalled-card');
+      const raw = window.localStorage.getItem('leapnote:recalled-card');
       if (!raw) return;
       try {
         const payload = JSON.parse(raw) as { cardId?: string };
@@ -469,16 +469,16 @@ export const ConsoleWindow = () => {
       else removeListener();
     });
 
-    window.addEventListener('notehelper:test-detached-card-drag-move', handleTestDragMove);
-    window.addEventListener('notehelper:test-detached-card-drop', handleTestDrop);
+    window.addEventListener('leapnote:test-detached-card-drag-move', handleTestDragMove);
+    window.addEventListener('leapnote:test-detached-card-drop', handleTestDrop);
 
     return () => {
       isMounted = false;
       removeDragMoveBridgeListener?.();
       removeDropBridgeListener?.();
       removeRecallBridgeListener?.();
-      window.removeEventListener('notehelper:test-detached-card-drag-move', handleTestDragMove);
-      window.removeEventListener('notehelper:test-detached-card-drop', handleTestDrop);
+      window.removeEventListener('leapnote:test-detached-card-drag-move', handleTestDragMove);
+      window.removeEventListener('leapnote:test-detached-card-drop', handleTestDrop);
     };
   }, []);
 

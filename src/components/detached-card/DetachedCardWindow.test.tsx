@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { NoteHelperStoreProvider } from '../../app/NoteHelperStore';
-import type { NoteHelperState } from '../../domain/types';
+import { LeapNoteStoreProvider } from '../../app/LeapNoteStore';
+import type { LeapNoteState } from '../../domain/types';
 import { DetachedCardWindow } from './DetachedCardWindow';
 
 const mocks = vi.hoisted(() => ({
@@ -42,7 +42,7 @@ vi.mock('../../app/windowBridge', () => ({
   startDetachedCardNativeDrag: mocks.startDetachedCardNativeDrag
 }));
 
-const stateFixture = (): NoteHelperState => ({
+const stateFixture = (): LeapNoteState => ({
   cards: [
     {
       id: 'card_1',
@@ -86,11 +86,11 @@ const stateFixture = (): NoteHelperState => ({
 
 const renderDetachedCard = async () => {
   localStorage.clear();
-  localStorage.setItem('notehelper.state', JSON.stringify(stateFixture()));
+  localStorage.setItem('leapnote.state', JSON.stringify(stateFixture()));
   render(
-    <NoteHelperStoreProvider>
+    <LeapNoteStoreProvider>
       <DetachedCardWindow cardId="card_1" />
-    </NoteHelperStoreProvider>
+    </LeapNoteStoreProvider>
   );
   await screen.findByText('完成产品公测发布');
   return document.querySelector('.detached-card') as HTMLElement;
@@ -165,7 +165,7 @@ describe('DetachedCardWindow', () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(JSON.parse(localStorage.getItem('notehelper.state') ?? '{}').cards[0]).not.toHaveProperty(
+    expect(JSON.parse(localStorage.getItem('leapnote.state') ?? '{}').cards[0]).not.toHaveProperty(
       'detachedPosition'
     );
     dispatchPointerEvent(card, 'pointerup', { pointerId: 7 });
@@ -195,7 +195,7 @@ describe('DetachedCardWindow', () => {
     );
     expect(Element.prototype.releasePointerCapture).toHaveBeenCalledWith(7);
     await waitFor(() => {
-      const savedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
+      const savedState = JSON.parse(localStorage.getItem('leapnote.state') ?? '{}') as LeapNoteState;
       expect(savedState.cards[0]).toMatchObject({
         id: 'card_1',
         detachedPosition: { x: 140, y: 250 }
@@ -409,7 +409,7 @@ describe('DetachedCardWindow', () => {
     fireEvent.click(screen.getByRole('button', { name: '卡片颜色：红色' }));
 
     await waitFor(() => {
-      const savedState = JSON.parse(localStorage.getItem('notehelper.state') ?? '{}') as NoteHelperState;
+      const savedState = JSON.parse(localStorage.getItem('leapnote.state') ?? '{}') as LeapNoteState;
       expect(savedState.cards[0]).toMatchObject({ id: 'card_1', colorStatus: 'blocked' });
     });
     expect(card).toHaveClass('card-color-blocked');
