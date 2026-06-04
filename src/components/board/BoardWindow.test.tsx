@@ -73,6 +73,7 @@ const renderBoardWithState = async (state: LeapNoteState) => {
 };
 
 const storedState = (): LeapNoteState => JSON.parse(localStorage.getItem('leapnote.state') ?? '{}') as LeapNoteState;
+const waitForBoardUpdates = () => new Promise((resolve) => window.setTimeout(resolve, 20));
 
 const firePointer = (target: Element, type: string, x: number, y: number) => {
   const event = new Event(type, { bubbles: true });
@@ -1281,6 +1282,42 @@ describe('BoardWindow freeform board', () => {
     });
   });
 
+  test('eraser persists stroke edits only after the pointer is released', async () => {
+    const state = boardStateFixture();
+    state.boardScenes = [
+      {
+        cardId: 'card_1',
+        sceneJson: {
+          notes: [],
+          texts: [],
+          strokes: [{ id: 'stroke_1', points: [[20, 20], [140, 140], [260, 260]], color: '#0f766e', width: 3 }],
+          arrows: [],
+          history: [{ kind: 'stroke', id: 'stroke_1' }],
+          pan: [0, 0],
+          zoom: 1
+        },
+        updatedAt: '2026-05-20T00:00:00.000Z',
+        sync: sync(1)
+      }
+    ];
+    await renderBoardWithState(state);
+
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+    fireEvent.click(screen.getByRole('button', { name: '橡皮擦' }));
+    firePointer(surface, 'pointerdown', 140, 140);
+    await waitForBoardUpdates();
+
+    let strokes = (storedState().boardScenes?.[0]?.sceneJson as { strokes?: Array<{ points: number[][] }> }).strokes ?? [];
+    expect(strokes).toEqual([{ id: 'stroke_1', points: [[20, 20], [140, 140], [260, 260]], color: '#0f766e', width: 3 }]);
+
+    firePointer(surface, 'pointerup', 140, 140);
+    await waitForBoardUpdates();
+
+    strokes = (storedState().boardScenes?.[0]?.sceneJson as { strokes?: Array<{ points: number[][] }> }).strokes ?? [];
+    expect(strokes.flatMap((stroke) => stroke.points)).not.toContainEqual([140, 140]);
+  });
+
   test('a single arrow tool creates stage paths only when both endpoints connect to stage cards', async () => {
     await renderBoard();
 
@@ -1993,7 +2030,7 @@ describe('BoardWindow freeform board', () => {
     });
   });
 
-  test('eraser removes arrows from their automatic bezier path', async () => {
+  test('eraser leaves arrows unchanged when crossing their automatic bezier path', async () => {
     await renderBoard();
 
     fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
@@ -2015,14 +2052,14 @@ describe('BoardWindow freeform board', () => {
     fireEvent.click(screen.getByRole('button', { name: '橡皮擦' }));
     firePointer(surface, 'pointerdown', 402, 237);
     firePointer(surface, 'pointerup', 402, 237);
+    await waitForBoardUpdates();
 
-    await waitFor(() => {
-      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as { arrows?: unknown[] };
-      expect(sceneJson.arrows).toHaveLength(0);
-    });
+    const sceneJson = storedState().boardScenes?.[0]?.sceneJson as { arrows?: unknown[] };
+    expect(sceneJson.arrows).toHaveLength(1);
+    expect(arrowPath()).toBeInTheDocument();
   });
 
-  test('eraser samples normalized annotation paths for stale stage-to-note arrows', async () => {
+  test('eraser leaves stale stage-to-note arrows unchanged', async () => {
     const state = boardStateFixture();
     state.stageBlocks = [stageBlockFixture({ id: 'stage_source', sceneElementId: 'scene_stage_source', title: '验证', x: 160, y: 160 })];
     state.boardScenes = [
@@ -2067,11 +2104,11 @@ describe('BoardWindow freeform board', () => {
     fireEvent.click(screen.getByRole('button', { name: '橡皮擦' }));
     firePointer(surface, 'pointerdown', 258, 312);
     firePointer(surface, 'pointerup', 258, 312);
+    await waitForBoardUpdates();
 
-    await waitFor(() => {
-      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as { arrows?: unknown[] };
-      expect(sceneJson.arrows).toHaveLength(0);
-    });
+    const sceneJson = storedState().boardScenes?.[0]?.sceneJson as { arrows?: unknown[] };
+    expect(sceneJson.arrows).toHaveLength(1);
+    expect(arrowPath()).toBeInTheDocument();
   });
 
   test('one stage card can emit multiple tracked branch arrows', async () => {

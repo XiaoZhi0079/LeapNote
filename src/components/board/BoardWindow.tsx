@@ -12,7 +12,6 @@ import {
   getConnectableElementRefAtPoint,
   findConnectableElementNearPoint,
   normalizeArrowSemantics,
-  pointDistanceToSegment,
   resolveFloatingArrowEndpoints,
   splitStrokeAtPoint
 } from './boardGeometry';
@@ -55,6 +54,7 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 type BoardElementSelection = { kind: 'arrow' | 'stage' | 'note'; id: string };
 type ArrowPreviewRelation = 'free' | 'flow' | 'annotation';
 type SceneBounds = { minX: number; minY: number; maxX: number; maxY: number; width: number; height: number };
+type EraseDraft = { strokes: SceneStroke[]; changed: boolean };
 
 const isInteractiveTarget = (target: EventTarget | null) =>
   target instanceof Element &&
@@ -131,21 +131,6 @@ const getAutomaticArrowPath = (arrow: SceneArrow, start: ScenePoint, end: SceneP
     ? getSemanticBezierControlPoints(arrow, start, end)
     : getHorizontalBezierControlPoints(start, end);
   return `${pointPathCommand('M', start)} C ${Math.round(controlPoints.first[0])} ${Math.round(controlPoints.first[1])} ${Math.round(controlPoints.second[0])} ${Math.round(controlPoints.second[1])} ${Math.round(end[0])} ${Math.round(end[1])}`;
-};
-
-const getCubicBezierPoint = (start: ScenePoint, first: ScenePoint, second: ScenePoint, end: ScenePoint, t: number): ScenePoint => {
-  const inverse = 1 - t;
-  return [
-    inverse ** 3 * start[0] + 3 * inverse ** 2 * t * first[0] + 3 * inverse * t ** 2 * second[0] + t ** 3 * end[0],
-    inverse ** 3 * start[1] + 3 * inverse ** 2 * t * first[1] + 3 * inverse * t ** 2 * second[1] + t ** 3 * end[1]
-  ];
-};
-
-const getAutomaticArrowPathPoints = (arrow: SceneArrow, start: ScenePoint, end: ScenePoint): ScenePoint[] => {
-  const controlPoints = usesSemanticBezierControlPoints(arrow)
-    ? getSemanticBezierControlPoints(arrow, start, end)
-    : getHorizontalBezierControlPoints(start, end);
-  return Array.from({ length: 13 }, (_, index) => getCubicBezierPoint(start, controlPoints.first, controlPoints.second, end, index / 12));
 };
 
 const getArrowRelationClassName = (arrow: SceneArrow) => {
@@ -270,6 +255,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
   const [, setDraftVersion] = useState(0);
   const draftStrokeRef = useRef<SceneStroke | null>(null);
   const draftArrowRef = useRef<SceneArrow | null>(null);
+  const draftEraseRef = useRef<EraseDraft | null>(null);
   const erasingRef = useRef(false);
   const stageDragRef = useRef<{ stageBlockId: string; offset: ScenePoint; lastPosition: ScenePoint } | null>(null);
   const noteDragRef = useRef<{ noteId: string; offset: ScenePoint; lastPosition: ScenePoint } | null>(null);
@@ -525,10 +511,10 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     ];
   };
 
-  const eraseAtPoint = (point: ScenePoint) => {
+  const eraseStrokesAtPoint = (strokes: SceneStroke[], point: ScenePoint) => {
     const nextStrokes: SceneStroke[] = [];
     let changed = false;
-    latestSceneRef.current.strokes.forEach((stroke) => {
+    strokes.forEach((stroke) => {
       const splitStroke = splitStrokeAtPoint(stroke, point);
       if (!splitStroke) {
         nextStrokes.push(stroke);
@@ -538,33 +524,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
       nextStrokes.push(...splitStroke);
     });
 
-    const nextArrows = latestSceneRef.current.arrows.filter((arrow) => {
-      const normalizedArrow = normalizeArrowSemantics(stageBlocks, latestSceneRef.current.notes, withLegacyStageRelationshipRefs(arrow));
-      const resolvedEndpoints = resolveFloatingArrowEndpoints(stageBlocks, latestSceneRef.current.notes, normalizedArrow);
-      const arrowStart = resolvedEndpoints?.start ?? arrow.start;
-      const arrowEnd = resolvedEndpoints?.end ?? arrow.end;
-      const connectorEndpoints = getBufferedConnectorEndpoints(arrowStart, arrowEnd);
-      const arrowPoints = getAutomaticArrowPathPoints(normalizedArrow, connectorEndpoints.start, connectorEndpoints.end);
-      const eraseRadius = Math.max(16, arrow.width * 3);
-      const shouldKeep = arrowPoints.every((arrowPoint, index) => {
-        if (index === 0) return true;
-        return pointDistanceToSegment(point, arrowPoints[index - 1], arrowPoint) > eraseRadius;
-      });
-      if (!shouldKeep) changed = true;
-      return shouldKeep;
-    });
-
-    if (!changed) return;
-    saveScene({
-      ...latestSceneRef.current,
-      strokes: nextStrokes,
-      arrows: nextArrows,
-      history: latestSceneRef.current.history.filter((item) => {
-        if (item.kind === 'note' || item.kind === 'text' || item.kind === 'stage') return true;
-        if (item.kind === 'stroke') return nextStrokes.some((stroke) => stroke.id === item.id);
-        return nextArrows.some((arrow) => arrow.id === item.id);
-      })
-    });
+    return changed ? nextStrokes : null;
   };
 
   const undoScene = () => {
@@ -759,7 +719,40 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
 
   const beginErase = (point: ScenePoint) => {
     erasingRef.current = true;
-    eraseAtPoint(point);
+    draftEraseRef.current = {
+      strokes: latestSceneRef.current.strokes,
+      changed: false
+    };
+    moveErase(point);
+  };
+
+  const moveErase = (point: ScenePoint) => {
+    const draft = draftEraseRef.current;
+    if (!draft) return;
+    const nextStrokes = eraseStrokesAtPoint(draft.strokes, point);
+    if (!nextStrokes) return;
+    draftEraseRef.current = {
+      strokes: nextStrokes,
+      changed: true
+    };
+    rerenderDraft();
+  };
+
+  const finishErase = () => {
+    const draft = draftEraseRef.current;
+    draftEraseRef.current = null;
+    erasingRef.current = false;
+    if (!draft?.changed) return;
+    saveScene(
+      appendDeleteHistory(
+        {
+          ...latestSceneRef.current,
+          strokes: draft.strokes
+        },
+        createId('erase')
+      )
+    );
+    rerenderDraft();
   };
 
   const getWorldPointFromElementEvent = (event: React.PointerEvent<Element>): ScenePoint | null => {
@@ -978,7 +971,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     }
     if (draftStrokeRef.current) moveDrawing(point);
     if (draftArrowRef.current) moveArrow(point);
-    if (activeTool === 'erase' && erasingRef.current) eraseAtPoint(point);
+    if (activeTool === 'erase' && erasingRef.current) moveErase(point);
   };
 
   const handlePointerUp = () => {
@@ -1000,7 +993,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     }
     if (draftStrokeRef.current) finishDrawing();
     if (draftArrowRef.current) finishArrow();
-    erasingRef.current = false;
+    if (erasingRef.current) finishErase();
   };
 
   const handleWheel = (event: React.WheelEvent<HTMLElement>) => {
@@ -1009,7 +1002,8 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     updateZoom(latestSceneRef.current.zoom + (event.deltaY < 0 ? 0.1 : -0.1));
   };
 
-  const renderedStrokes = draftStrokeRef.current ? [...renderedScene.strokes, draftStrokeRef.current] : renderedScene.strokes;
+  const eraserPreviewStrokes = draftEraseRef.current ? draftEraseRef.current.strokes : renderedScene.strokes;
+  const renderedStrokes = draftStrokeRef.current ? [...eraserPreviewStrokes, draftStrokeRef.current] : eraserPreviewStrokes;
   const stageBlockById = new Map(renderedStageBlocks.map((stageBlock) => [stageBlock.id, stageBlock]));
   const linkedStageBlockIds = new Set(
     renderedScene.arrows.flatMap((arrow) =>
