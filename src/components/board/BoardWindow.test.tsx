@@ -215,30 +215,13 @@ const pathNumbers = (path: Element | null) => path?.getAttribute('d')?.match(/-?
 const flowConnectorStroke = '#5e9ab0';
 type TestPoint = [number, number];
 
-const bufferedConnectorEndpoints = (start: TestPoint, end: TestPoint): { start: TestPoint; end: TestPoint } => {
-  const connectorGap = 10;
-  const dx = end[0] - start[0];
-  const dy = end[1] - start[1];
-  const distance = Math.hypot(dx, dy);
-  if (distance <= connectorGap * 2) return { start, end };
-  const unitX = dx / distance;
-  const unitY = dy / distance;
-  return {
-    start: [start[0] + unitX * connectorGap, start[1] + unitY * connectorGap],
-    end: [end[0] - unitX * connectorGap, end[1] - unitY * connectorGap]
-  };
-};
-
 const roundedPoint = (point: TestPoint) => `${Math.round(point[0])} ${Math.round(point[1])}`;
 
 const expectedHorizontalBezierPath = (start: TestPoint, end: TestPoint) => {
-  const endpoints = bufferedConnectorEndpoints(start, end);
-  const dx = endpoints.end[0] - endpoints.start[0];
-  const direction = dx >= 0 ? 1 : -1;
-  const handle = Math.max(36, Math.min(Math.abs(dx) * 0.55, 160));
-  const first: TestPoint = [endpoints.start[0] + handle * direction, endpoints.start[1]];
-  const second: TestPoint = [endpoints.end[0] - handle * direction, endpoints.end[1]];
-  return `M ${roundedPoint(endpoints.start)} C ${roundedPoint(first)} ${roundedPoint(second)} ${roundedPoint(endpoints.end)}`;
+  const offset = Math.max(60, Math.min(Math.abs(end[0] - start[0]) * 0.35, 120));
+  const first: TestPoint = [start[0] + offset, start[1]];
+  const second: TestPoint = [end[0] - offset, end[1]];
+  return `M ${roundedPoint(start)} C ${roundedPoint(first)} ${roundedPoint(second)} ${roundedPoint(end)}`;
 };
 
 const expectedStageArrowPath = (sourceX: number, sourceY: number, targetX: number, targetY: number) =>
@@ -1668,8 +1651,7 @@ describe('BoardWindow freeform board', () => {
     await waitFor(() => {
       expect(screen.queryByText(/追踪链路/)).not.toBeInTheDocument();
       expect(document.querySelectorAll('.stage-card-block.is-linked')).toHaveLength(0);
-      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('M 275 237 C'));
-      expect(arrowPath()).toHaveAttribute('d', expect.stringContaining('515 283'));
+      expect(arrowPath()).toHaveAttribute('d', expectedHorizontalBezierPath([265, 235], [525, 285]));
       expect(arrowPath()).not.toHaveAttribute('d', expectedStageArrowPath(160, 160, 420, 210));
     });
   });

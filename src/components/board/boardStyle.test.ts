@@ -15,9 +15,11 @@ const readCssBlock = (css: string, selector: string) => {
 };
 
 describe('board styles', () => {
-  test('keeps arrow handles above cards without letting the svg layer block card drags', () => {
+  test('keeps arrow lines below cards while hand drawn strokes remain above them', () => {
     const boardCss = readProjectFile('src/styles/board.css');
 
+    expect(readCssBlock(boardCss, '.freeform-arrow-layer')).toContain('z-index: 1');
+    expect(readCssBlock(boardCss, '.freeform-arrow-layer')).toContain('pointer-events: none');
     expect(readCssBlock(boardCss, '.freeform-strokes')).toContain('z-index: 3');
     expect(readCssBlock(boardCss, '.freeform-strokes')).toContain('pointer-events: none');
     expect(readCssBlock(boardCss, '.freeform-strokes.is-select-mode')).not.toContain('pointer-events: auto');

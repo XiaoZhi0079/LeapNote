@@ -280,6 +280,13 @@
   transform-origin: 0 0;
 }
 
+.freeform-arrow-layer {
+  position: absolute;
+  z-index: 1;
+  overflow: visible;
+  pointer-events: none;
+}
+
 .freeform-strokes {
   position: absolute;
   z-index: 3;

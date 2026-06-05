@@ -43,7 +43,6 @@ const connectorColor = '#7aa7b2';
 const flowConnectorColor = '#5e9ab0';
 const annotationConnectorColor = '#b5a879';
 const connectorWidth = 1.6;
-const connectorGap = 10;
 const connectorAnchorRadius = 3.5;
 const minimapMinWorldWidth = 900;
 const minimapMinWorldHeight = 520;
@@ -79,26 +78,12 @@ const isAnnotationPassthroughTarget = (target: EventTarget | null) =>
 
 const pointPathCommand = (command: 'M' | 'L', point: ScenePoint) => `${command} ${Math.round(point[0])} ${Math.round(point[1])}`;
 
-const getBufferedConnectorEndpoints = (start: ScenePoint, end: ScenePoint): { start: ScenePoint; end: ScenePoint } => {
-  const dx = end[0] - start[0];
-  const dy = end[1] - start[1];
-  const distance = Math.hypot(dx, dy);
-  if (distance <= connectorGap * 2) return { start, end };
-  const unitX = dx / distance;
-  const unitY = dy / distance;
-  return {
-    start: [start[0] + unitX * connectorGap, start[1] + unitY * connectorGap],
-    end: [end[0] - unitX * connectorGap, end[1] - unitY * connectorGap]
-  };
-};
-
 const getHorizontalBezierControlPoints = (start: ScenePoint, end: ScenePoint) => {
   const dx = end[0] - start[0];
-  const direction = dx >= 0 ? 1 : -1;
-  const handle = clamp(Math.abs(dx) * 0.55, 36, 160);
+  const handle = clamp(Math.abs(dx) * 0.35, 60, 120);
   return {
-    first: [start[0] + handle * direction, start[1]] as ScenePoint,
-    second: [end[0] - handle * direction, end[1]] as ScenePoint
+    first: [start[0] + handle, start[1]] as ScenePoint,
+    second: [end[0] - handle, end[1]] as ScenePoint
   };
 };
 
@@ -1159,11 +1144,8 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     height: stageBlockHeight
   };
   const minimapBounds = expandMinimapBounds(boardContentBounds);
-  const getArrowConnectorEndpoints = (arrow: SceneArrow) => getBufferedConnectorEndpoints(arrow.start, arrow.end);
-  const getArrowPath = (arrow: SceneArrow) => {
-    const endpoints = getArrowConnectorEndpoints(arrow);
-    return getAutomaticArrowPath(arrow, endpoints.start, endpoints.end);
-  };
+  const getArrowConnectorEndpoints = (arrow: SceneArrow) => ({ start: arrow.start, end: arrow.end });
+  const getArrowPath = (arrow: SceneArrow) => getAutomaticArrowPath(arrow, arrow.start, arrow.end);
   const recenterBoardAtWorldPoint = (worldPoint: ScenePoint) => {
     const surfaceRect = canvasRef.current?.getBoundingClientRect();
     if (!surfaceRect || surfaceRect.width <= 0 || surfaceRect.height <= 0) return;
@@ -1302,22 +1284,10 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
           </div>
           <div className="freeform-world" style={{ transform: `translate(${pan[0]}px, ${pan[1]}px) scale(${zoom})` }}>
             <svg
-              className={`freeform-strokes ${activeTool === 'select' ? 'is-select-mode' : ''}`}
-              ref={strokeLayerRef}
+              className={`freeform-arrow-layer ${activeTool === 'select' ? 'is-select-mode' : ''}`}
               style={strokeLayerStyle}
               viewBox={`${virtualCanvasMin} ${virtualCanvasMin} ${virtualCanvasSize} ${virtualCanvasSize}`}
             >
-              {renderedStrokes.map((stroke) => (
-                <polyline
-                  key={stroke.id}
-                  fill="none"
-                  points={stroke.points.map((point) => point.join(',')).join(' ')}
-                  stroke={stroke.color}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={stroke.width}
-                />
-              ))}
               {renderedArrows.map((arrow) => (
                 <g
                   key={arrow.id}
@@ -1385,6 +1355,24 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
                     onPointerDown={(event) => beginArrowEndpointDrag(event, arrow, 'end')}
                   />
                 </g>
+              ))}
+            </svg>
+            <svg
+              className={`freeform-strokes ${activeTool === 'select' ? 'is-select-mode' : ''}`}
+              ref={strokeLayerRef}
+              style={strokeLayerStyle}
+              viewBox={`${virtualCanvasMin} ${virtualCanvasMin} ${virtualCanvasSize} ${virtualCanvasSize}`}
+            >
+              {renderedStrokes.map((stroke) => (
+                <polyline
+                  key={stroke.id}
+                  fill="none"
+                  points={stroke.points.map((point) => point.join(',')).join(' ')}
+                  stroke={stroke.color}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={stroke.width}
+                />
               ))}
             </svg>
             {renderedScene.notes.map((note) => (
