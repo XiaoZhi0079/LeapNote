@@ -258,13 +258,23 @@ describe('BoardWindow freeform board', () => {
     vi.restoreAllMocks();
   });
 
-  test('renders lightweight whiteboard chrome with centered title, side tools, and collapsed pen controls', async () => {
+  test('renders board creation tools in the top toolbar and annotation tools in the side toolbar', async () => {
     await renderBoard();
 
     expect(document.querySelector('.board-toolbar-title')).toHaveTextContent('产品发布');
     expect(document.querySelector('.board-toolbar-title')).not.toHaveTextContent('画板—');
     expect(document.querySelector('.board-window .window-titlebar h1')).not.toBeInTheDocument();
     expect(document.querySelector('.board-side-toolbar')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '新增便签' }).closest('.board-toolbar')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '新增阶段' }).closest('.board-toolbar')).toBeInTheDocument();
+    expect([...document.querySelectorAll('.primary-tools button')].map((button) => button.getAttribute('aria-label'))).toEqual([
+      '选择',
+      '新增阶段',
+      '新增便签',
+      '箭头'
+    ]);
+    expect(screen.getByRole('button', { name: '手绘' }).closest('.board-side-toolbar')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '橡皮擦' }).closest('.board-side-toolbar')).toBeInTheDocument();
     expect(screen.queryByLabelText('画笔颜色')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('画笔粗细')).not.toBeInTheDocument();
 
@@ -1146,7 +1156,7 @@ describe('BoardWindow freeform board', () => {
       const state = storedState();
       expect(state.cards[0]?.currentStageBlockId).toBeNull();
       expect(state.boardScenes?.[0]?.sceneJson).toMatchObject({
-        strokes: [expect.objectContaining({ points: [[20, 20], [70, 90]] })]
+        strokes: [expect.objectContaining({ color: '#111827', points: [[20, 20], [70, 90]] })]
       });
     });
   });
@@ -1165,6 +1175,48 @@ describe('BoardWindow freeform board', () => {
       expect(storedState().boardScenes?.[0]?.sceneJson).toMatchObject({
         strokes: [expect.objectContaining({ points: [[20, 20], [70, 90]] })]
       });
+    });
+  });
+
+  test('hand drawing saves a quick short stroke without an intermediate pointer move', async () => {
+    await renderBoard();
+
+    fireEvent.click(screen.getByRole('button', { name: '手绘' }));
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface);
+    firePointer(surface, 'pointerdown', 40, 50);
+    firePointer(surface, 'pointerup', 44, 54);
+
+    await waitFor(() => {
+      expect(storedState().boardScenes?.[0]?.sceneJson).toMatchObject({
+        strokes: [expect.objectContaining({ points: [[20, 20], [24, 24]] })]
+      });
+    });
+  });
+
+  test('hand drawing can annotate over notes and stage cards without switching to selection drag', async () => {
+    await renderBoard();
+
+    fireEvent.click(screen.getByRole('button', { name: '新增便签' }));
+    fireEvent.click(screen.getByRole('button', { name: '新增阶段' }));
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+
+    fireEvent.click(screen.getByRole('button', { name: '手绘' }));
+    const note = document.querySelector('.freeform-note');
+    const stageCard = document.querySelector('.stage-card-block');
+    if (!note || !stageCard) throw new Error('board elements are missing');
+
+    firePointer(note, 'pointerdown', 270, 230);
+    firePointer(surface, 'pointermove', 310, 250);
+    firePointer(surface, 'pointerup', 310, 250);
+    firePointer(stageCard, 'pointerdown', 170, 170);
+    firePointer(surface, 'pointermove', 210, 190);
+    firePointer(surface, 'pointerup', 210, 190);
+
+    await waitFor(() => {
+      const sceneJson = storedState().boardScenes?.[0]?.sceneJson as { strokes?: unknown[] };
+      expect(sceneJson.strokes).toHaveLength(2);
     });
   });
 

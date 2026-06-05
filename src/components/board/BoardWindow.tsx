@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { SquarePlus, StickyNote } from 'lucide-react';
+import { Eraser, PenLine } from 'lucide-react';
 import { createId } from '../../domain/ids';
 import {
   getBoardSceneForCard,
@@ -49,6 +49,13 @@ const minimapMinWorldHeight = 520;
 const stagePlacementGap = 36;
 const stagePlacementStepX = stageBlockWidth + stagePlacementGap;
 const stagePlacementStepY = stageBlockHeight + 28;
+const penColors = [
+  { label: '青色', value: '#0f766e' },
+  { label: '红色', value: '#ef4444' },
+  { label: '蓝色', value: '#2563eb' },
+  { label: '黄色', value: '#f59e0b' },
+  { label: '黑色', value: '#111827' }
+];
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 type BoardElementSelection = { kind: 'arrow' | 'stage' | 'note'; id: string };
@@ -63,6 +70,11 @@ const isInteractiveTarget = (target: EventTarget | null) =>
       'button, input, textarea, select, .stage-card-block, .freeform-note, .freeform-arrow-hit-target'
     )
   );
+
+const isAnnotationPassthroughTarget = (target: EventTarget | null) =>
+  target instanceof Element &&
+  Boolean(target.closest('.stage-card-block, .freeform-note')) &&
+  !Boolean(target.closest('button, select, textarea, .note-format-toolbar'));
 
 const pointPathCommand = (command: 'M' | 'L', point: ScenePoint) => `${command} ${Math.round(point[0])} ${Math.round(point[1])}`;
 
@@ -250,7 +262,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
   const [arrowEndpointDragPreview, setArrowEndpointDragPreview] = useState<SceneArrow | null>(null);
   const zoom = scene.zoom;
   const pan = panPreview ?? scene.pan;
-  const [penColor, setPenColor] = useState('#0f766e');
+  const [penColor, setPenColor] = useState('#111827');
   const [penWidth, setPenWidth] = useState(3);
   const [, setDraftVersion] = useState(0);
   const draftStrokeRef = useRef<SceneStroke | null>(null);
@@ -573,13 +585,17 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     rerenderDraft();
   };
 
-  const moveDrawing = (point: ScenePoint) => {
-    if (!draftStrokeRef.current) return;
-    draftStrokeRef.current = {
-      ...draftStrokeRef.current,
-      points: [...draftStrokeRef.current.points, point]
-    };
+  const appendDrawingPoint = (point: ScenePoint) => {
+    const stroke = draftStrokeRef.current;
+    if (!stroke) return;
+    const lastPoint = stroke.points.at(-1);
+    if (lastPoint && lastPoint[0] === point[0] && lastPoint[1] === point[1]) return;
+    stroke.points.push(point);
     rerenderDraft();
+  };
+
+  const moveDrawing = (point: ScenePoint) => {
+    appendDrawingPoint(point);
   };
 
   const finishDrawing = () => {
@@ -940,7 +956,9 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
   };
 
   const handlePointerDown = (event: React.PointerEvent<HTMLElement>) => {
-    if (isInteractiveTarget(event.target)) return;
+    const canAnnotateThroughElement =
+      (activeTool === 'draw' || activeTool === 'erase') && isAnnotationPassthroughTarget(event.target);
+    if (isInteractiveTarget(event.target) && !canAnnotateThroughElement) return;
     const point = getPointerPoint(event);
     event.currentTarget.setPointerCapture?.(event.pointerId);
     if (activeTool === 'select') {
@@ -974,7 +992,8 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     if (activeTool === 'erase' && erasingRef.current) moveErase(point);
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (event: React.PointerEvent<HTMLElement>) => {
+    const point = getPointerPoint(event);
     if (stageDragRef.current) {
       finishStageBlockDrag();
       return;
@@ -991,7 +1010,10 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
       finishArrowEndpointDrag();
       return;
     }
-    if (draftStrokeRef.current) finishDrawing();
+    if (draftStrokeRef.current) {
+      appendDrawingPoint(point);
+      finishDrawing();
+    }
     if (draftArrowRef.current) finishArrow();
     if (erasingRef.current) finishErase();
   };
@@ -1111,14 +1133,12 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
           activeTool={activeTool}
           title={boardTitle}
           sceneHistory={scene.history}
-          penColor={penColor}
-          penWidth={penWidth}
           hasSelection={Boolean(selectedElement)}
           onToolChange={setActiveTool}
+          onAddNote={addNote}
+          onAddStage={addStageBlock}
           onUndo={undoScene}
           onDeleteSelection={() => deleteBoardElement()}
-          onPenColorChange={setPenColor}
-          onPenWidthChange={setPenWidth}
         />
         <section
           className={`freeform-canvas tool-${activeTool}`}
@@ -1132,11 +1152,67 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
           onWheel={handleWheel}
         >
           <div className="board-side-toolbar" aria-label="画布工具">
-            <button type="button" aria-label="新增便签" title="新增便签" onClick={addNote}>
-              <StickyNote size={18} />
-            </button>
-            <button type="button" aria-label="新增阶段" title="新增阶段" onClick={addStageBlock}>
-              <SquarePlus size={18} />
+            <div className="tool-popover-anchor">
+              <button
+                className={activeTool === 'draw' ? 'is-active' : ''}
+                type="button"
+                aria-label="手绘"
+                title="手绘"
+                onClick={() => setActiveTool('draw')}
+              >
+                <PenLine size={18} />
+              </button>
+              {activeTool === 'draw' && (
+                <div className="pen-popover" aria-label="画笔设置">
+                  <select
+                    className="sr-only-pen-select"
+                    aria-label="画笔颜色"
+                    value={penColor}
+                    onChange={(event) => setPenColor(event.target.value)}
+                  >
+                    {penColors.map((color) => (
+                      <option key={color.value} value={color.value}>
+                        {color.label}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="pen-color-swatches">
+                    {penColors.map((color) => (
+                      <button
+                        key={color.value}
+                        className={penColor === color.value ? 'is-selected' : ''}
+                        type="button"
+                        aria-label={`画笔颜色 ${color.label}`}
+                        title={color.label}
+                        style={{ backgroundColor: color.value }}
+                        onClick={() => setPenColor(color.value)}
+                      />
+                    ))}
+                  </div>
+                  <label className="pen-width-control">
+                    <span>粗细</span>
+                    <input
+                      aria-label="画笔粗细"
+                      max="14"
+                      min="2"
+                      step="1"
+                      type="range"
+                      value={penWidth}
+                      onChange={(event) => setPenWidth(Number(event.target.value))}
+                    />
+                    <em>{penWidth}</em>
+                  </label>
+                </div>
+              )}
+            </div>
+            <button
+              className={activeTool === 'erase' ? 'is-active' : ''}
+              type="button"
+              aria-label="橡皮擦"
+              title="橡皮擦"
+              onClick={() => setActiveTool('erase')}
+            >
+              <Eraser size={18} />
             </button>
           </div>
           <div className="board-summary-card">
@@ -1253,6 +1329,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
                 stageBlock={stageBlock}
                 isCurrent={currentStageBlockId === stageBlock.id}
                 isArrowToolActive={activeTool === 'arrow'}
+                isAnnotationToolActive={activeTool === 'draw' || activeTool === 'erase'}
                 isLinked={linkedStageBlockIds.has(stageBlock.id)}
                 isArrowTarget={activeArrowTarget?.kind === 'stage' && activeArrowTarget.id === stageBlock.id}
                 isSelected={selectedElement?.kind === 'stage' && selectedElement.id === stageBlock.id}

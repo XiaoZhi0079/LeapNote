@@ -61,12 +61,20 @@ describe('board styles', () => {
     expect(readCssBlock(boardCss, '.summary-meta span')).toContain('text-overflow: ellipsis');
   });
 
-  test('places add-note and add-stage tools at the lower-left corner of the board', () => {
+  test('places annotation tools at the lower-left corner of the board', () => {
     const boardCss = readProjectFile('src/styles/board.css');
     const sideToolbarCss = readCssBlock(boardCss, '.board-side-toolbar');
 
     expect(sideToolbarCss).toContain('bottom: 18px');
     expect(sideToolbarCss).toContain('left: 18px');
     expect(sideToolbarCss).not.toMatch(/\n\s*top:\s*158px;/);
+  });
+
+  test('uses annotation and minimap cursors that match their interaction mode', () => {
+    const boardCss = readProjectFile('src/styles/board.css');
+
+    expect(readCssBlock(boardCss, '.freeform-canvas.tool-draw')).toContain('cursor: var(--board-pen-cursor)');
+    expect(readCssBlock(boardCss, '.minimap-preview')).toContain('cursor: grab');
+    expect(readCssBlock(boardCss, '.minimap-preview')).not.toContain('cursor: crosshair');
   });
 });

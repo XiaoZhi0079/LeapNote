@@ -12,6 +12,7 @@ type StageCardBlockViewProps = {
   stageBlock: StageCardBlock;
   isCurrent: boolean;
   isArrowToolActive: boolean;
+  isAnnotationToolActive: boolean;
   isLinked: boolean;
   isSelected: boolean;
   isArrowTarget: boolean;
@@ -28,6 +29,7 @@ export const StageCardBlockView = ({
   stageBlock,
   isCurrent,
   isArrowToolActive,
+  isAnnotationToolActive,
   isLinked,
   isSelected,
   isArrowTarget,
@@ -125,7 +127,9 @@ export const StageCardBlockView = ({
         aria-label="阶段标题"
         placeholder="新阶段"
         value={draftTitle}
-        onPointerDown={(event) => event.stopPropagation()}
+        onPointerDown={(event) => {
+          if (!isAnnotationToolActive) event.stopPropagation();
+        }}
         onFocus={() => onSelect(stageBlock.id)}
         onChange={updateTitleDraft}
         onCompositionStart={() => {
