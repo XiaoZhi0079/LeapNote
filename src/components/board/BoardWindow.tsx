@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Eraser, PenLine } from 'lucide-react';
 import { createId } from '../../domain/ids';
 import {
@@ -7,6 +7,7 @@ import {
   getStageBlocksForCard
 } from '../../domain/selectors';
 import { useLeapNoteStore } from '../../app/LeapNoteStore';
+import { showCurrentWindow } from '../../app/windowBridge';
 import { WindowShell } from '../shared/WindowShell';
 import {
   getConnectableElementRefAtPoint,
@@ -237,6 +238,7 @@ const getWorldPointFromMinimapEvent = (event: React.PointerEvent<HTMLElement>, b
 export const BoardWindow = ({ cardId }: { cardId: string }) => {
   const {
     state,
+    isLoaded,
     flushStateAction,
     createStageCardBlockAction,
     updateStageCardBlockAction,
@@ -275,6 +277,31 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
   const arrowEndpointDragRef = useRef<{ arrowId: string; endpoint: ArrowEndpoint; lastArrow: SceneArrow } | null>(null);
   const canvasRef = useRef<HTMLElement | null>(null);
   const strokeLayerRef = useRef<SVGSVGElement | null>(null);
+  const draftCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const draftCanvasContextRef = useRef<CanvasRenderingContext2D | null>(null);
+  const lastDraftViewportPointRef = useRef<ScenePoint | null>(null);
+  const pendingDraftCanvasClearStrokeIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!isLoaded) return;
+    void Promise.resolve(showCurrentWindow()).catch(() => undefined);
+  }, [isLoaded]);
+
+  useEffect(() => {
+    const pendingStrokeId = pendingDraftCanvasClearStrokeIdRef.current;
+    if (!pendingStrokeId) return;
+    if (!scene.strokes.some((stroke) => stroke.id === pendingStrokeId)) return;
+    pendingDraftCanvasClearStrokeIdRef.current = null;
+    clearDraftCanvas();
+  }, [scene.strokes]);
+
+  if (!isLoaded) {
+    return (
+      <WindowShell title="" className="board-window" onBeforeClose={flushStateAction}>
+        <main className="board-body freeform-board-body board-loading-body" aria-label="画板加载中" />
+      </WindowShell>
+    );
+  }
 
   const boardTitle = card?.title ?? '画板';
   const currentStageBlockId = card?.currentStageBlockId ?? null;
@@ -523,6 +550,11 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     ];
   };
 
+  const getViewportPoint = (event: React.PointerEvent): ScenePoint => {
+    const surfaceRect = event.currentTarget.getBoundingClientRect();
+    return [event.clientX - surfaceRect.left, event.clientY - surfaceRect.top];
+  };
+
   const eraseStrokesAtPoint = (strokes: SceneStroke[], point: ScenePoint) => {
     const nextStrokes: SceneStroke[] = [];
     let changed = false;
@@ -575,36 +607,80 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     });
   };
 
-  const beginDrawing = (point: ScenePoint) => {
+  const prepareDraftCanvas = () => {
+    const canvas = draftCanvasRef.current;
+    const surface = canvasRef.current;
+    if (!canvas || !surface) return null;
+    const surfaceRect = surface.getBoundingClientRect();
+    const scale = window.devicePixelRatio || 1;
+    const width = Math.max(1, Math.round(surfaceRect.width * scale));
+    const height = Math.max(1, Math.round(surfaceRect.height * scale));
+    canvas.width = width;
+    canvas.height = height;
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    draftCanvasContextRef.current = context;
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.scale(scale, scale);
+    context.lineCap = 'round';
+    context.lineJoin = 'round';
+    context.lineWidth = penWidth * zoom;
+    context.strokeStyle = penColor;
+    return context;
+  };
+
+  const clearDraftCanvas = () => {
+    const canvas = draftCanvasRef.current;
+    if (!canvas) return;
+    const context = draftCanvasContextRef.current;
+    context?.clearRect(0, 0, canvas.width, canvas.height);
+    draftCanvasContextRef.current = null;
+    lastDraftViewportPointRef.current = null;
+  };
+
+  const beginDrawing = (point: ScenePoint, viewportPoint: ScenePoint) => {
     draftStrokeRef.current = {
       id: createId('stroke'),
       points: [point],
       color: penColor,
       width: penWidth
     };
-    rerenderDraft();
+    const context = prepareDraftCanvas();
+    context?.beginPath();
+    context?.moveTo(viewportPoint[0], viewportPoint[1]);
+    lastDraftViewportPointRef.current = viewportPoint;
   };
 
-  const appendDrawingPoint = (point: ScenePoint) => {
+  const appendDrawingPoint = (point: ScenePoint, viewportPoint?: ScenePoint) => {
     const stroke = draftStrokeRef.current;
     if (!stroke) return;
     const lastPoint = stroke.points.at(-1);
     if (lastPoint && lastPoint[0] === point[0] && lastPoint[1] === point[1]) return;
     stroke.points.push(point);
-    rerenderDraft();
+    if (!viewportPoint) return;
+    const context = draftCanvasContextRef.current;
+    if (!context) return;
+    const lastViewportPoint = lastDraftViewportPointRef.current;
+    context.beginPath();
+    if (lastViewportPoint) context.moveTo(lastViewportPoint[0], lastViewportPoint[1]);
+    else context.moveTo(viewportPoint[0], viewportPoint[1]);
+    context.lineTo(viewportPoint[0], viewportPoint[1]);
+    context.stroke();
+    lastDraftViewportPointRef.current = viewportPoint;
   };
 
-  const moveDrawing = (point: ScenePoint) => {
-    appendDrawingPoint(point);
+  const moveDrawing = (point: ScenePoint, viewportPoint: ScenePoint) => {
+    appendDrawingPoint(point, viewportPoint);
   };
 
   const finishDrawing = () => {
     const stroke = draftStrokeRef.current;
     draftStrokeRef.current = null;
     if (!stroke || stroke.points.length < 2) {
-      rerenderDraft();
+      clearDraftCanvas();
       return;
     }
+    pendingDraftCanvasClearStrokeIdRef.current = stroke.id;
     saveScene(
       appendHistory(
         {
@@ -614,7 +690,6 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
         { kind: 'stroke', id: stroke.id }
       )
     );
-    rerenderDraft();
   };
 
   const getArrowPreviewRelation = (arrow: SceneArrow): ArrowPreviewRelation => {
@@ -959,18 +1034,21 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
     const canAnnotateThroughElement =
       (activeTool === 'draw' || activeTool === 'erase') && isAnnotationPassthroughTarget(event.target);
     if (isInteractiveTarget(event.target) && !canAnnotateThroughElement) return;
+    if (activeTool === 'draw' || activeTool === 'erase') event.preventDefault();
     const point = getPointerPoint(event);
+    const viewportPoint = getViewportPoint(event);
     event.currentTarget.setPointerCapture?.(event.pointerId);
     if (activeTool === 'select') {
       setSelectedElement(null);
       beginPanDrag(event);
     }
-    if (activeTool === 'draw') beginDrawing(point);
+    if (activeTool === 'draw') beginDrawing(point, viewportPoint);
     if (activeTool === 'erase') beginErase(point);
   };
 
   const handlePointerMove = (event: React.PointerEvent<HTMLElement>) => {
     const point = getPointerPoint(event);
+    const viewportPoint = getViewportPoint(event);
     if (stageDragRef.current) {
       moveStageBlock(point);
       return;
@@ -987,13 +1065,14 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
       moveArrowEndpoint(point);
       return;
     }
-    if (draftStrokeRef.current) moveDrawing(point);
+    if (draftStrokeRef.current) moveDrawing(point, viewportPoint);
     if (draftArrowRef.current) moveArrow(point);
     if (activeTool === 'erase' && erasingRef.current) moveErase(point);
   };
 
   const handlePointerUp = (event: React.PointerEvent<HTMLElement>) => {
     const point = getPointerPoint(event);
+    const viewportPoint = getViewportPoint(event);
     if (stageDragRef.current) {
       finishStageBlockDrag();
       return;
@@ -1011,7 +1090,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
       return;
     }
     if (draftStrokeRef.current) {
-      appendDrawingPoint(point);
+      appendDrawingPoint(point, viewportPoint);
       finishDrawing();
     }
     if (draftArrowRef.current) finishArrow();
@@ -1025,7 +1104,8 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
   };
 
   const eraserPreviewStrokes = draftEraseRef.current ? draftEraseRef.current.strokes : renderedScene.strokes;
-  const renderedStrokes = draftStrokeRef.current ? [...eraserPreviewStrokes, draftStrokeRef.current] : eraserPreviewStrokes;
+  const renderedStrokes = eraserPreviewStrokes;
+  const overviewStrokes = renderedScene.strokes;
   const stageBlockById = new Map(renderedStageBlocks.map((stageBlock) => [stageBlock.id, stageBlock]));
   const linkedStageBlockIds = new Set(
     renderedScene.arrows.flatMap((arrow) =>
@@ -1070,7 +1150,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
   const renderedArrows = (draftArrowRef.current ? [...renderedScene.arrows, draftArrowRef.current] : renderedScene.arrows)
     .map((arrow) => normalizeArrowSemantics(renderedStageBlocks, renderedScene.notes, withLegacyStageRelationshipRefs(arrow)))
     .map(renderArrow);
-  const boardContentBounds = getBoardContentBounds(renderedStageBlocks, renderedScene.notes, renderedArrows, renderedStrokes) ?? {
+  const boardContentBounds = getBoardContentBounds(renderedStageBlocks, renderedScene.notes, renderedArrows, overviewStrokes) ?? {
     minX: 0,
     minY: 0,
     maxX: stageBlockWidth,
@@ -1343,6 +1423,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
               />
             ))}
           </div>
+          <canvas className="freeform-draft-canvas" ref={draftCanvasRef} aria-hidden="true" />
           <div className="board-minimap" aria-label="MiniMap">
             <div className="minimap-header">
               <span>MiniMap</span>
@@ -1362,7 +1443,7 @@ export const BoardWindow = ({ cardId }: { cardId: string }) => {
                 preserveAspectRatio="xMidYMid meet"
                 viewBox={`${minimapBounds.minX} ${minimapBounds.minY} ${minimapBounds.width} ${minimapBounds.height}`}
               >
-                {renderedStrokes.map((stroke) => (
+                {overviewStrokes.map((stroke) => (
                   <polyline
                     key={stroke.id}
                     className="minimap-stroke"

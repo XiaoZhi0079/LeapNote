@@ -32,6 +32,10 @@ pub fn prepare_native_window(window: &WebviewWindow) {
     apply_native_rounding(window);
 }
 
+fn should_build_window_hidden(kind: &str, visible: bool) -> bool {
+    kind == "detached-card" || kind == "board" || !visible
+}
+
 pub fn open_or_focus(app: &AppHandle, kind: &str, card_id: &str) -> Result<(), String> {
     open_or_focus_at(app, kind, card_id, None)
 }
@@ -97,7 +101,7 @@ fn create_window(
                 .map_err(|error| error.to_string())?;
         }
     }
-    let build_hidden = kind == "detached-card" || !visible;
+    let build_hidden = should_build_window_hidden(kind, visible);
     if build_hidden {
         builder = builder.visible(false);
     }
@@ -437,4 +441,24 @@ fn is_left_mouse_button_down() -> bool {
 #[cfg(not(target_os = "windows"))]
 fn is_left_mouse_button_down() -> bool {
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_build_window_hidden;
+
+    #[test]
+    fn board_windows_are_created_hidden_until_the_frontend_is_ready() {
+        assert!(should_build_window_hidden("board", true));
+    }
+
+    #[test]
+    fn main_like_visible_windows_can_be_created_visible() {
+        assert!(!should_build_window_hidden("console", true));
+    }
+
+    #[test]
+    fn detached_card_windows_are_created_hidden_for_drag_preparation() {
+        assert!(should_build_window_hidden("detached-card", true));
+    }
 }

@@ -87,6 +87,13 @@ pub async fn show_console_window(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn show_current_window(window: tauri::WebviewWindow) -> Result<(), String> {
+    windows::prepare_native_window(&window);
+    window.show().map_err(|error| error.to_string())?;
+    window.set_focus().map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn set_always_on_top(
     app: tauri::AppHandle,
     label: String,

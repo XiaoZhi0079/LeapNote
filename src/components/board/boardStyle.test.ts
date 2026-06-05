@@ -73,6 +73,7 @@ describe('board styles', () => {
   test('uses annotation and minimap cursors that match their interaction mode', () => {
     const boardCss = readProjectFile('src/styles/board.css');
 
+    expect(readCssBlock(boardCss, '.freeform-canvas')).toContain('touch-action: none');
     expect(readCssBlock(boardCss, '.freeform-canvas.tool-draw')).toContain('cursor: var(--board-pen-cursor)');
     expect(readCssBlock(boardCss, '.minimap-preview')).toContain('cursor: grab');
     expect(readCssBlock(boardCss, '.minimap-preview')).not.toContain('cursor: crosshair');

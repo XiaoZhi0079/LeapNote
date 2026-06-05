@@ -47,7 +47,9 @@ describe('rounded Tauri window surface', () => {
     expect(nativeWindows).toMatch(
       /if visible\s*\{\s*window\.show\(\)\.map_err\(\|error\| error\.to_string\(\)\)\?;\s*window\.set_focus\(\)\.map_err\(\|error\| error\.to_string\(\)\)\?;\s*\}/
     );
-    expect(nativeWindows).toContain('let build_hidden = kind == "detached-card" || !visible;');
+    expect(nativeWindows).toContain('fn should_build_window_hidden(kind: &str, visible: bool) -> bool');
+    expect(nativeWindows).toContain('kind == "detached-card" || kind == "board" || !visible');
+    expect(nativeWindows).toContain('let build_hidden = should_build_window_hidden(kind, visible);');
     expect(nativeWindows).toContain('if build_hidden {');
     expect(nativeWindows).toContain('builder = builder.visible(false);');
     expect(nativeWindows).not.toMatch(/thread::spawn[\s\S]*move_window_physical_position_fast\(&window/);
@@ -61,6 +63,7 @@ describe('rounded Tauri window surface', () => {
     expect(windowBridge).toContain("@tauri-apps/api/window");
     expect(windowBridge).toContain('getCurrentWindow().startDragging()');
     expect(nativeCommands).toContain('show_console_window');
+    expect(nativeCommands).toContain('show_current_window');
     expect(nativeCommands).toContain('window.label() == "main"');
     expect(nativeCommands).toContain('window.hide()');
 

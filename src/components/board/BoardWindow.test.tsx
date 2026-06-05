@@ -85,6 +85,17 @@ const firePointer = (target: Element, type: string, x: number, y: number) => {
   fireEvent(target, event);
 };
 
+const fireCancelablePointer = (target: Element, type: string, x: number, y: number) => {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    clientX: { value: x },
+    clientY: { value: y },
+    pointerId: { value: 1 }
+  });
+  fireEvent(target, event);
+  return event;
+};
+
 const typeNoteText = (text: string, noteInput = screen.getByLabelText('便签内容')) => {
   noteInput.textContent = text;
   fireEvent.input(noteInput, { currentTarget: noteInput });
@@ -247,10 +258,25 @@ const expectTrackedArrowRendered = () => {
   expect(arrowPath()).toHaveAttribute('stroke', flowConnectorStroke);
 };
 
+const createCanvasContextMock = () =>
+  ({
+    beginPath: vi.fn(),
+    clearRect: vi.fn(),
+    lineTo: vi.fn(),
+    moveTo: vi.fn(),
+    scale: vi.fn(),
+    stroke: vi.fn(),
+    set lineCap(_value: CanvasLineCap) {},
+    set lineJoin(_value: CanvasLineJoin) {},
+    set lineWidth(_value: number) {},
+    set strokeStyle(_value: string) {}
+  }) as unknown as CanvasRenderingContext2D;
+
 describe('BoardWindow freeform board', () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.setSystemTime(new Date('2026-05-20T08:00:00.000Z'));
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(createCanvasContextMock());
   });
 
   afterEach(() => {
@@ -285,7 +311,7 @@ describe('BoardWindow freeform board', () => {
     expect(document.querySelector('.board-zoom-controls')).not.toBeInTheDocument();
   });
 
-  test('renders the board surface while persisted board state loads', async () => {
+  test('does not render the board surface until persisted board state loads', async () => {
     localStorage.clear();
     localStorage.setItem('leapnote.state', JSON.stringify(boardStateFixture()));
 
@@ -296,8 +322,9 @@ describe('BoardWindow freeform board', () => {
     );
 
     expect(screen.queryByText('未找到卡片')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('自由白板画布')).toBeInTheDocument();
+    expect(screen.queryByLabelText('自由白板画布')).not.toBeInTheDocument();
     await waitFor(() => expect(document.querySelector('.board-toolbar-title')).toHaveTextContent('产品发布'));
+    expect(screen.getByLabelText('自由白板画布')).toBeInTheDocument();
   });
 
   test('renders an empty board instead of a missing-card error when no card record is loaded', async () => {
@@ -1159,6 +1186,96 @@ describe('BoardWindow freeform board', () => {
         strokes: [expect.objectContaining({ color: '#111827', points: [[20, 20], [70, 90]] })]
       });
     });
+  });
+
+  test('hand drawing keeps its draft stroke out of the minimap until the stroke is finished', async () => {
+    const state = boardStateFixture();
+    state.stageBlocks = [stageBlockFixture({ id: 'stage_1', sceneElementId: 'scene_stage_1', title: '起点', x: 100, y: 100 })];
+    state.boardScenes = [
+      {
+        cardId: 'card_1',
+        sceneJson: {
+          notes: [],
+          texts: [],
+          strokes: [],
+          arrows: [],
+          history: [],
+          pan: [0, 0],
+          zoom: 1
+        },
+        updatedAt: '2026-05-20T00:00:00.000Z',
+        sync: sync(1)
+      }
+    ];
+    await renderBoardWithState(state);
+
+    fireEvent.click(screen.getByRole('button', { name: '手绘' }));
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0);
+    const minimapSvg = document.querySelector('.minimap-svg');
+    const initialViewBox = minimapSvg?.getAttribute('viewBox');
+
+    firePointer(surface, 'pointerdown', 140, 140);
+    firePointer(surface, 'pointermove', 5000, 5000);
+
+    expect(document.querySelector('.freeform-draft-canvas')).toBeInTheDocument();
+    expect(document.querySelectorAll('.freeform-strokes polyline')).toHaveLength(0);
+    expect(document.querySelectorAll('.minimap-stroke')).toHaveLength(0);
+    expect(minimapSvg?.getAttribute('viewBox')).toBe(initialViewBox);
+
+    firePointer(surface, 'pointerup', 5000, 5000);
+
+    await waitFor(() => expect(document.querySelectorAll('.freeform-strokes polyline')).toHaveLength(1));
+    await waitFor(() => expect(document.querySelectorAll('.minimap-stroke')).toHaveLength(1));
+  });
+
+  test('hand drawing previews on the draft canvas instead of rerendering the svg stroke layer on every move', async () => {
+    const context = {
+      beginPath: vi.fn(),
+      clearRect: vi.fn(),
+      lineTo: vi.fn(),
+      moveTo: vi.fn(),
+      scale: vi.fn(),
+      stroke: vi.fn(),
+      set lineCap(_value: CanvasLineCap) {},
+      set lineJoin(_value: CanvasLineJoin) {},
+      set lineWidth(_value: number) {},
+      set strokeStyle(_value: string) {}
+    } as unknown as CanvasRenderingContext2D;
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(context);
+    await renderBoard();
+
+    fireEvent.click(screen.getByRole('button', { name: '手绘' }));
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface, 0, 0, 800, 600);
+
+    firePointer(surface, 'pointerdown', 40, 50);
+    firePointer(surface, 'pointermove', 90, 120);
+
+    expect(document.querySelector('.freeform-draft-canvas')).toBeInTheDocument();
+    expect(context.lineTo).toHaveBeenCalled();
+    expect(document.querySelectorAll('.freeform-strokes polyline')).toHaveLength(0);
+
+    firePointer(surface, 'pointerup', 90, 120);
+
+    await waitFor(() => expect(document.querySelectorAll('.freeform-strokes polyline')).toHaveLength(1));
+  });
+
+  test('hand drawing prevents native touch selection on the canvas without trapping toolbar clicks', async () => {
+    await renderBoard();
+
+    fireEvent.click(screen.getByRole('button', { name: '手绘' }));
+    const surface = screen.getByLabelText('自由白板画布');
+    setSurfaceRect(surface);
+
+    const pointerDown = fireCancelablePointer(surface, 'pointerdown', 40, 50);
+
+    expect(pointerDown.defaultPrevented).toBe(true);
+
+    firePointer(surface, 'pointerup', 90, 120);
+    fireEvent.click(screen.getByRole('button', { name: '选择' }));
+
+    expect(surface).toHaveClass('tool-select');
   });
 
   test('hand drawing is saved when the pointer is canceled', async () => {

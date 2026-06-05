@@ -139,6 +139,13 @@ export const openConsole = async (): Promise<void> => {
   window.dispatchEvent(new PopStateEvent('popstate'));
 };
 
+export const showCurrentWindow = async (): Promise<boolean> => {
+  if (!hasTauri()) return false;
+
+  await invoke('show_current_window');
+  return true;
+};
+
 export const markCardRecalled = (cardId: string): void => {
   if (typeof window === 'undefined') return;
   window.localStorage.setItem('leapnote:recalled-card', JSON.stringify({ cardId, at: Date.now() }));

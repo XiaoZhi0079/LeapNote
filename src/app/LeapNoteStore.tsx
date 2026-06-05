@@ -106,6 +106,8 @@ export const getSaveStateOptionsForSearch = (search: string): SaveStateOptions =
   return { scope: 'console' };
 };
 
+export const shouldPollSharedRepository = (search: string): boolean => parseWindowRoute(search).kind !== 'board';
+
 export const readRevisionAfterPendingSave = async (
   pendingSave: Promise<void>,
   getRevision: () => Promise<string | null>
@@ -149,6 +151,7 @@ export const LeapNoteStoreProvider = ({ children }: { children: React.ReactNode 
   }, [state]);
 
   useEffect(() => {
+    if (!shouldPollSharedRepository(window.location.search)) return;
     let lastRevision: string | null = null;
     let isMounted = true;
 

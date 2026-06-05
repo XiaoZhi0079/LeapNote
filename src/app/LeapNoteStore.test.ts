@@ -1,7 +1,12 @@
 import { describe, expect, test, vi } from 'vitest';
 import { MAX_BOARD_SCENE_HISTORY_ITEMS } from '../domain/boardSceneHistoryLimits';
 import type { LeapNoteState } from '../domain/types';
-import { getSaveStateOptionsForSearch, readRevisionAfterPendingSave, shouldSkipSaveAfterNormalize } from './LeapNoteStore';
+import {
+  getSaveStateOptionsForSearch,
+  readRevisionAfterPendingSave,
+  shouldPollSharedRepository,
+  shouldSkipSaveAfterNormalize
+} from './LeapNoteStore';
 
 const now = '2026-05-27T00:00:00.000Z';
 
@@ -156,6 +161,13 @@ describe('LeapNoteStore save scope routing', () => {
 });
 
 describe('LeapNoteStore app-window refresh coordination', () => {
+  test('does not poll shared repository revisions from board windows', () => {
+    expect(shouldPollSharedRepository('?window=board&cardId=card_1')).toBe(false);
+    expect(shouldPollSharedRepository('?window=console')).toBe(true);
+    expect(shouldPollSharedRepository('?window=detached-card&cardId=card_1')).toBe(true);
+    expect(shouldPollSharedRepository('')).toBe(true);
+  });
+
   test('waits for the local save queue before reading the shared revision', async () => {
     let finishSave: (() => void) | undefined;
     const pendingSave = new Promise<void>((resolve) => {

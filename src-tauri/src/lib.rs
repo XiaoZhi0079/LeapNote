@@ -27,6 +27,7 @@ pub fn run() {
             commands::hide_card_window,
             commands::open_board_window,
             commands::show_console_window,
+            commands::show_current_window,
             commands::set_always_on_top,
             commands::set_current_window_always_on_top,
             commands::close_current_window,
